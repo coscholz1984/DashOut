@@ -162,15 +162,24 @@ func _build_ui() -> void:
 	left_panel.size_flags_stretch_ratio = 1.0
 	columns.add_child(left_panel)
 
+	# Inner padding keeps the menu content away from the panel edges.
+	var panel_margin := MarginContainer.new()
+	panel_margin.add_theme_constant_override("margin_left", 28)
+	panel_margin.add_theme_constant_override("margin_right", 28)
+	panel_margin.add_theme_constant_override("margin_top", 24)
+	panel_margin.add_theme_constant_override("margin_bottom", 24)
+	left_panel.add_child(panel_margin)
+
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 10)
-	left_panel.add_child(left)
+	left.add_theme_constant_override("separation", 18)
+	panel_margin.add_child(left)
 
 	equipped_label = _label("", 14)
 	left.add_child(equipped_label)
 
 	tabs = TabContainer.new()
+	tabs.add_theme_stylebox_override("panel", StyleBoxEmpty.new())
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(tabs)
@@ -193,10 +202,17 @@ func _build_ui() -> void:
 	)
 	ship_page.add_child(ship_scroll)
 
+	var ship_margin := MarginContainer.new()
+	ship_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ship_margin.add_theme_constant_override("margin_top", 12)
+	ship_margin.add_theme_constant_override("margin_left", 4)
+	ship_margin.add_theme_constant_override("margin_right", 4)
+	ship_scroll.add_child(ship_margin)
+
 	var ship_content := VBoxContainer.new()
 	ship_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_content.add_theme_constant_override("separation", 10)
-	ship_scroll.add_child(ship_content)
+	ship_margin.add_child(ship_content)
 
 	# Ship identity.
 	ship_name_label = _label("", 28)
@@ -331,10 +347,17 @@ func _build_ui() -> void:
 	track_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	track_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 
+	var track_margin := MarginContainer.new()
+	track_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_margin.add_theme_constant_override("margin_top", 12)
+	track_margin.add_theme_constant_override("margin_left", 4)
+	track_margin.add_theme_constant_override("margin_right", 4)
+	track_scroll.add_child(track_margin)
+
 	var track_column := VBoxContainer.new()
 	track_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	track_column.add_theme_constant_override("separation", 12)
-	track_scroll.add_child(track_column)
+	track_margin.add_child(track_column)
 
 	track_grid = GridContainer.new()
 	track_grid.columns = 2
