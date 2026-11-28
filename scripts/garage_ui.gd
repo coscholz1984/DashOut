@@ -8,16 +8,26 @@ extends Control
 signal track_selected(skin: Dictionary)
 signal model_selected(model: Dictionary)
 signal upgrade_selected(upgrade: Dictionary)
+signal effect_color_changed(key: String, color: Color)
 signal close_requested
 
 var cash_label: Label
 var equipped_label: Label
 var tabs: TabContainer
+
+# Ship presentation page.
+var selected_model_id := ""
+var ship_name_label: Label
+var ship_affiliation_label: Label
+var ship_description_label: Label
+var ship_stats_container: VBoxContainer
+var ship_action_button: Button
+var ship_page_counter: Label
+
 ## Colour pickers in the EFFECTS tab, keyed by their SaveManager
 ## field names ("effect_flame", "effect_shot", "effect_overdrive").
 var effect_pickers: Dictionary = {}
 var track_grid: GridContainer
-var model_grid: GridContainer
 var upgrade_grid: GridContainer
 
 var preview_viewport: SubViewport
@@ -110,19 +120,15 @@ func _build_ui() -> void:
 
 	var title_stack := VBoxContainer.new()
 	header.add_child(title_stack)
-	var garage_title := _label("DASHOUT // GARAGE", 42)
 
+	var garage_title := _label("DASHOUT // GARAGE", 42)
 	garage_title.add_theme_font_override("font", _title_font())
 	garage_title.add_theme_color_override(
 		"font_color", Color(0.95, 1.0, 1.0)
 	)
-
-	# Add the label before measuring its layout.
 	title_stack.add_child(garage_title)
-	
-	# Wait for the Control layout to be calculated.
-	await get_tree().process_frame
 
+	await get_tree().process_frame
 	garage_title.material = title_material()
 
 	cash_label = _label("Credits: 0", 16)
@@ -142,21 +148,23 @@ func _build_ui() -> void:
 	# Main columns.
 	# ---------------------------------------------------------
 	var columns := HBoxContainer.new()
-	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	columns.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	columns.add_theme_constant_override("separation", 18)
 	layout.add_child(columns)
 
-	# Left column: item selection, customization and upgrades.
+	# =========================================================
+	# LEFT: catalog and ship information.
+	# =========================================================
 	var left_panel := PanelContainer.new()
 	left_panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	left_panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	left_panel.size_flags_stretch_ratio = 1.15
+	left_panel.size_flags_stretch_ratio = 1.0
 	columns.add_child(left_panel)
 
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	left.add_theme_constant_override("separation", 12)
+	left.add_theme_constant_override("separation", 10)
 	left_panel.add_child(left)
 
 	equipped_label = _label("", 14)
@@ -167,75 +175,154 @@ func _build_ui() -> void:
 	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	left.add_child(tabs)
 
-	# Free customization of exhaust, plasma-shot and overdrive colours.
-	# Changes are saved immediately and reflected in the live preview.
-	var effect_scroll := ScrollContainer.new()
-	effect_scroll.name = "EFFECTS"
-	effect_scroll.horizontal_scroll_mode = (
+	# ---------------------------------------------------------
+	# SHIP presentation page.
+	# ---------------------------------------------------------
+	var ship_page := VBoxContainer.new()
+	ship_page.name = "SHIP"
+	ship_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ship_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ship_page.add_theme_constant_override("separation", 8)
+	tabs.add_child(ship_page)
+
+	var ship_scroll := ScrollContainer.new()
+	ship_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ship_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ship_scroll.horizontal_scroll_mode = (
 		ScrollContainer.SCROLL_MODE_DISABLED
 	)
-	effect_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	effect_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ship_page.add_child(ship_scroll)
 
-	var effect_column := VBoxContainer.new()
-	effect_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	effect_column.add_theme_constant_override("separation", 12)
-	effect_scroll.add_child(effect_column)
+	var ship_content := VBoxContainer.new()
+	ship_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ship_content.add_theme_constant_override("separation", 10)
+	ship_scroll.add_child(ship_content)
+
+	# Ship identity.
+	ship_name_label = _label("", 28)
+	ship_content.add_child(ship_name_label)
+
+	ship_affiliation_label = _label("", 14)
+	ship_affiliation_label.add_theme_color_override(
+		"font_color", Color(0.2, 0.85, 1.0)
+	)
+	ship_content.add_child(ship_affiliation_label)
+
+	# Description.
+	ship_description_label = _label("", 14)
+	ship_description_label.autowrap_mode = (
+		TextServer.AUTOWRAP_WORD_SMART
+	)
+	ship_description_label.add_theme_color_override(
+		"font_color", Color(0.8, 0.85, 0.95)
+	)
+	ship_content.add_child(ship_description_label)
+
+	# Performance statistics.
+	ship_content.add_child(_label("PERFORMANCE", 17))
+
+	ship_stats_container = VBoxContainer.new()
+	ship_stats_container.add_theme_constant_override("separation", 5)
+	ship_content.add_child(ship_stats_container)
+
+	# Customisation.
+	ship_content.add_child(_label("CUSTOMISATION", 17))
+
+	var customization_row := HBoxContainer.new()
+	customization_row.add_theme_constant_override("separation", 12)
+	ship_content.add_child(customization_row)
 
 	for entry in [
-		["effect_flame", "EXHAUST FLAME"],
-		["effect_shot", "PLASMA SHOT"],
-		["effect_overdrive", "OVERDRIVE GLOW"],
+		["effect_flame", "EXH"],
+		["effect_shot", "PLAS"],
+		["effect_overdrive", "OVR"],
 	]:
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 12)
+		var field := HBoxContainer.new()
+		field.add_theme_constant_override("separation", 5)
+		field.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
-		var caption := _label(str(entry[1]), 14)
-		caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		row.add_child(caption)
+		var caption := _label(str(entry[1]), 13)
+		field.add_child(caption)
 
 		var picker := ColorPickerButton.new()
-		picker.custom_minimum_size = Vector2(64, 32)
+		picker.custom_minimum_size = Vector2(52, 30)
+		picker.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		picker.color = SaveManager.effect_color(str(entry[0]))
 		picker.color_changed.connect(
 			_on_effect_color_changed.bind(str(entry[0]))
 		)
+		picker.popup_closed.connect(_on_effect_color_picker_closed)
+
 		effect_pickers[str(entry[0])] = picker
-		row.add_child(picker)
+		field.add_child(picker)
 
-		effect_column.add_child(row)
+		customization_row.add_child(field)
 
-	var effect_hint := _label(
-		"Free customization — applies to your ship immediately.",
-		12
+	var customization_hint := _label(
+		"Customise your exhaust, plasma and overdrive effects.",
+		11
 	)
-	effect_hint.add_theme_color_override(
-		"font_color", Color(0.8, 0.85, 0.95)
+	customization_hint.add_theme_color_override(
+		"font_color", Color(0.65, 0.72, 0.82)
 	)
-	effect_column.add_child(effect_hint)
+	ship_content.add_child(customization_hint)
 
-	# Hull model selection is independent of the ship's paint and effects.
-	var model_scroll := ScrollContainer.new()
-	model_scroll.name = "SHIP MODELS"
-	model_scroll.horizontal_scroll_mode = (
-		ScrollContainer.SCROLL_MODE_DISABLED
-	)
-	model_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	model_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	# Existing gameplay upgrades.
+	ship_content.add_child(_label("RACE SYSTEM UPGRADES", 17))
 
-	var model_column := VBoxContainer.new()
-	model_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	model_column.add_theme_constant_override("separation", 12)
-	model_scroll.add_child(model_column)
+	upgrade_grid = GridContainer.new()
+	upgrade_grid.columns = 1
+	upgrade_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	upgrade_grid.add_theme_constant_override("v_separation", 8)
+	ship_content.add_child(upgrade_grid)
 
-	model_grid = GridContainer.new()
-	model_grid.columns = 2
-	model_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	model_grid.add_theme_constant_override("h_separation", 10)
-	model_grid.add_theme_constant_override("v_separation", 10)
-	model_column.add_child(model_grid)
+	# Buy/equip action.
+	ship_action_button = Button.new()
+	ship_action_button.custom_minimum_size = Vector2(0, 42)
+	ship_action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ship_action_button.pressed.connect(_on_ship_action_pressed)
+	ship_content.add_child(ship_action_button)
 
-	# --- scenery skins page.
+	# ---------------------------------------------------------
+	# Ship navigation.
+	# Keep the arrows outside the scroll container.
+	# ---------------------------------------------------------
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 10)
+	ship_page.add_child(navigation)
+
+	var previous_button := Button.new()
+	previous_button.text = "◀"
+	previous_button.custom_minimum_size = Vector2(64, 48)
+	previous_button.add_theme_font_size_override("font_size", 24)
+	previous_button.pressed.connect(_show_previous_ship)
+	navigation.add_child(previous_button)
+
+	var navigation_spacer := Control.new()
+	navigation_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_child(navigation_spacer)
+
+	ship_page_counter = _label("", 13)
+	ship_page_counter.add_theme_font_size_override("font_size", 17)
+	ship_page_counter.custom_minimum_size = Vector2(65, 0)
+	ship_page_counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ship_page_counter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	navigation.add_child(ship_page_counter)
+
+	var navigation_spacer_right := Control.new()
+	navigation_spacer_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_child(navigation_spacer_right)
+
+	var next_button := Button.new()
+	next_button.text = "▶"
+	next_button.custom_minimum_size = Vector2(64, 48)
+	next_button.add_theme_font_size_override("font_size", 24)
+	next_button.pressed.connect(_show_next_ship)
+	navigation.add_child(next_button)
+
+	# =========================================================
+	# SCENERY SKINS page.
+	# =========================================================
 	var track_scroll := ScrollContainer.new()
 	track_scroll.name = "SCENERY SKINS"
 	track_scroll.horizontal_scroll_mode = (
@@ -256,39 +343,15 @@ func _build_ui() -> void:
 	track_grid.add_theme_constant_override("v_separation", 10)
 	track_column.add_child(track_grid)
 
-	# Tiered gameplay upgrades. Each purchase increases the corresponding
-	# effect; the gameplay systems apply the bonuses during a race.
-	var upgrades_scroll := ScrollContainer.new()
-	upgrades_scroll.name = "UPGRADES"
-	upgrades_scroll.horizontal_scroll_mode = (
-		ScrollContainer.SCROLL_MODE_DISABLED
-	)
-	upgrades_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	upgrades_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-
-	var upgrades_column := VBoxContainer.new()
-	upgrades_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	upgrades_column.add_theme_constant_override("separation", 12)
-	upgrades_scroll.add_child(upgrades_column)
-
-	upgrade_grid = GridContainer.new()
-	upgrade_grid.columns = 1
-	upgrade_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	upgrade_grid.add_theme_constant_override("h_separation", 10)
-	upgrade_grid.add_theme_constant_override("v_separation", 10)
-	upgrades_column.add_child(upgrade_grid)
-
-	# Tab order is determined by the order in which pages are added.
-	tabs.add_child(model_scroll)
-	tabs.add_child(effect_scroll)
-	tabs.add_child(upgrades_scroll)
 	tabs.add_child(track_scroll)
 
-	# Right: live preview.
+	# =========================================================
+	# RIGHT: live 3D preview.
+	# =========================================================
 	var right := VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	right.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 0.85
+	right.size_flags_stretch_ratio = 1.0
 	right.add_theme_constant_override("separation", 8)
 	columns.add_child(right)
 
@@ -307,9 +370,7 @@ func _build_ui() -> void:
 	preview_frame.add_theme_stylebox_override("panel", frame_style)
 	right.add_child(preview_frame)
 
-	# ---------------------------------------------------------
 	# Dedicated 3D preview viewport.
-	# ---------------------------------------------------------
 	preview_viewport = SubViewport.new()
 	preview_viewport.name = "GaragePreviewViewport"
 	preview_viewport.own_world_3d = true
@@ -328,6 +389,182 @@ func _build_ui() -> void:
 	preview_frame.add_child(viewport_container)
 
 	_build_preview_world()
+
+
+# =============================================================
+# SHIP PRESENTATION
+# =============================================================
+
+## Returns the currently displayed catalog entry.
+func _current_ship_model() -> Dictionary:
+	for model in SaveManager.SHIP_MODELS:
+		if str(model.id) == selected_model_id:
+			return model
+
+	return {}
+
+
+## Displays a catalog entry by index.
+## Navigation wraps around at both ends of the catalog.
+func _show_ship_page(index: int) -> void:
+	if SaveManager.SHIP_MODELS.is_empty():
+		return
+
+	var count := SaveManager.SHIP_MODELS.size()
+	var wrapped_index := posmod(index, count)
+
+	var model: Dictionary = SaveManager.SHIP_MODELS[wrapped_index]
+	selected_model_id = str(model.id)
+
+	_refresh_ship_page()
+	_build_preview()
+
+
+func _show_previous_ship() -> void:
+	var index := _ship_model_index()
+	_show_ship_page(index - 1)
+
+
+func _show_next_ship() -> void:
+	var index := _ship_model_index()
+	_show_ship_page(index + 1)
+
+
+## Finds the index of the currently displayed ship.
+func _ship_model_index() -> int:
+	for index in SaveManager.SHIP_MODELS.size():
+		if str(SaveManager.SHIP_MODELS[index].id) == selected_model_id:
+			return index
+
+	return 0
+
+
+## Refreshes all information and controls on the current ship page.
+func _refresh_ship_page() -> void:
+	var model := _current_ship_model()
+	if model.is_empty():
+		return
+
+	ship_name_label.text = str(model.name)
+	ship_affiliation_label.text = (
+		str(model.get("affiliation", ""))
+	)
+
+	ship_description_label.text = str(
+		model.get("description", model.get("desc", ""))
+	)
+	ship_description_label.custom_minimum_size = Vector2(0, 100)
+	ship_description_label.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+
+	_update_ship_stats(model)
+	_update_ship_customisation()
+	_update_ship_action(model)
+
+	var index := _ship_model_index()
+	ship_page_counter.text = "%d / %d" % [
+		index + 1,
+		SaveManager.SHIP_MODELS.size()
+	]
+
+
+## Builds the performance bars from the ship's stats dictionary.
+func _update_ship_stats(model: Dictionary) -> void:
+	for child in ship_stats_container.get_children():
+		ship_stats_container.remove_child(child)
+		child.queue_free()
+
+	var stats: Dictionary = model.get("stats", {})
+
+	var stat_names := [
+		["speed", "SPEED"],
+		["acceleration", "ACCELERATION"],
+		["handling", "HANDLING"],
+		["defence", "DEFENCE"],
+		["firepower", "FIREPOWER"],
+	]
+
+	for entry in stat_names:
+		var key: String = entry[0]
+		var title: String = entry[1]
+		var value := clampi(int(stats.get(key, 0)), 0, 10)
+
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+
+		var caption := _label(title, 14)
+		caption.custom_minimum_size.x = 115
+		row.add_child(caption)
+
+		var bar := ProgressBar.new()
+		bar.min_value = 0
+		bar.max_value = 10
+		bar.value = value
+		bar.show_percentage = false
+		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		bar.custom_minimum_size.y = 15
+
+		# Dark background with a subtle cyan border.
+		var bar_background := StyleBoxFlat.new()
+		bar_background.bg_color = Color("#10252f")
+		bar_background.border_color = Color("#176b78")
+		bar_background.set_border_width_all(1)
+		bar_background.set_corner_radius_all(3)
+
+		# Bright neon-teal fill.
+		var bar_fill := StyleBoxFlat.new()
+		bar_fill.bg_color = Color("#36e6df")
+		bar_fill.set_corner_radius_all(3)
+
+		bar.add_theme_stylebox_override("background", bar_background)
+		bar.add_theme_stylebox_override("fill", bar_fill)
+
+		row.add_child(bar)
+
+		var value_label := _label("%d / 10" % value, 14)
+		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		value_label.custom_minimum_size.x = 48
+		row.add_child(value_label)
+
+		ship_stats_container.add_child(row)
+
+
+## Synchronises the colour pickers with the saved customisation.
+func _update_ship_customisation() -> void:
+	for key in effect_pickers:
+		var picker := effect_pickers[key] as ColorPickerButton
+		if is_instance_valid(picker):
+			picker.color = SaveManager.effect_color(str(key))
+
+
+## Updates the BUY / EQUIP button for the displayed ship.
+func _update_ship_action(model: Dictionary) -> void:
+	var id := str(model.id)
+	var owned: bool = SaveManager.data.owned_models.has(id)
+	var equipped: bool = SaveManager.data.ship_model == id
+
+	ship_action_button.set_meta("item_id", id)
+
+	if equipped:
+		ship_action_button.text = "CURRENTLY EQUIPPED"
+		ship_action_button.disabled = true
+	elif owned:
+		ship_action_button.text = "EQUIP SHIP"
+		ship_action_button.disabled = false
+	else:
+		var price := int(model.price)
+		ship_action_button.text = "PURCHASE  ·  %d CREDITS" % price
+		ship_action_button.disabled = SaveManager.data.cash < price
+
+
+## The page action uses the existing model_selected signal.
+## main.gd continues to handle the actual purchase or equip.
+func _on_ship_action_pressed() -> void:
+	var model := _current_ship_model()
+	if model.is_empty():
+		return
+
+	focused_item_id = str(model.id)
+	model_selected.emit(model)
 
 
 # =============================================================
@@ -448,30 +685,24 @@ func _preview_track_skin() -> Dictionary:
 	return SaveManager.track_skin()
 
 
-## Builds the preview ship skin using the default paint and the
-## selected model ID. PlayerShip reads the model from the "model" key.
+## Builds the preview skin using the default paint and the
+## currently displayed ship model.
 func _preview_ship_skin() -> Dictionary:
-	var ship_skin: Dictionary = (
-		SaveManager.DEFAULT_SHIP_SKIN.duplicate()
-	)
-	ship_skin["model"] = (
-		preview_model_id
-		if preview_model_id != ""
-		else str(SaveManager.data.ship_model)
-	)
+	var ship_skin: Dictionary = SaveManager.DEFAULT_SHIP_SKIN.duplicate()
+	ship_skin["model"] = selected_model_id
 	return ship_skin
 
 
-## Toggles a temporary preview override for an unowned item.
-## Selecting the same item again restores the equipped appearance.
+## Toggles a temporary preview override for an unowned scenery skin.
 func _toggle_preview(kind: String, item: Dictionary) -> void:
+	if kind != "track":
+		return
+
 	focused_item_id = str(item.id)
+
 	var id := str(item.id)
-	match kind:
-		"track":
-			preview_track_id = "" if preview_track_id == id else id
-		"model":
-			preview_model_id = "" if preview_model_id == id else id
+	preview_track_id = "" if preview_track_id == id else id
+
 	refresh()
 
 
@@ -480,35 +711,38 @@ func _toggle_preview(kind: String, item: Dictionary) -> void:
 # =============================================================
 
 func refresh() -> void:
-	if not is_instance_valid(model_grid):
+	if not is_instance_valid(tabs):
 		return
 
 	cash_label.text = "Credits: %d" % SaveManager.data.cash
 
 	var track_skin: Dictionary = SaveManager.track_skin()
 
-	equipped_label.text = "MODEL: %s  |  SCENERY: %s" % [
+	equipped_label.text = "EQUIPPED: %s  |  SCENERY: %s" % [
 		str(SaveManager.ship_model().name),
 		str(track_skin.name)
 	]
 
-	# Hull model cards.
-	_clear_grid(model_grid)
-	for model in SaveManager.SHIP_MODELS:
-		model_grid.add_child(_make_model_card(model))
+	# Keep the displayed ship if possible.
+	# Otherwise, fall back to the currently equipped model.
+	if _current_ship_model().is_empty():
+		selected_model_id = str(SaveManager.data.ship_model)
 
+	_refresh_ship_page()
+
+	# Scenery skins.
 	_clear_grid(track_grid)
+
 	for skin in SaveManager.TRACK_SKINS:
 		track_grid.add_child(_make_card("track", skin))
 
-	# Gameplay upgrades.
-	if is_instance_valid(upgrade_grid):
-		_clear_grid(upgrade_grid)
-		for upgrade in SaveManager.UPGRADES:
-			upgrade_grid.add_child(_make_upgrade_card(upgrade))
+	# Existing global race-system upgrades.
+	_clear_grid(upgrade_grid)
 
-	# Rebuild both parts of the preview: the environment and its objects.
-	# Changing the selected track does not automatically update the theme.
+	for upgrade in SaveManager.UPGRADES:
+		upgrade_grid.add_child(_make_upgrade_card(upgrade))
+
+	# Rebuild the preview environment and displayed ship.
 	_refresh_preview_theme()
 	_build_preview()
 
@@ -610,23 +844,24 @@ func _make_card(kind: String, item: Dictionary) -> PanelContainer:
 	return card
 
 
-## Saves a customization colour and rebuilds the live preview.
+## Updates a customization colour and propagates it to the gameplay ship and preview.
 func _on_effect_color_changed(color: Color, key: String) -> void:
 	SaveManager.set_effect_color(key, color)
-	_build_preview()
+	effect_color_changed.emit(key, color)
+
+	if is_instance_valid(preview_ship):
+		preview_ship.set_effect_color(key, color)
+	
+func _on_effect_color_picker_closed() -> void:
+	SaveManager.save_effect_colors()
 
 
 func _select_item(kind: String, item: Dictionary) -> void:
 	focused_item_id = str(item.id)
 
-	# A real selection clears any temporary preview override.
-	match kind:
-		"track":
-			preview_track_id = ""
-			track_selected.emit(item)
-		"model":
-			preview_model_id = ""
-			model_selected.emit(item)
+	if kind == "track":
+		preview_track_id = ""
+		track_selected.emit(item)
 
 
 ## Creates a ship model card with its description and purchase options.
@@ -816,13 +1051,24 @@ func _upgrade_effect_text(id: String, level: int) -> String:
 
 
 func _restore_focus() -> void:
-	# Restore focus to the previously selected item on the active tab.
-	# Hidden tabs are skipped because their controls cannot take focus.
-	for grid in [model_grid, track_grid, upgrade_grid]:
+	# The ship action button belongs to the currently displayed page.
+	if (
+		is_instance_valid(ship_action_button)
+		and str(ship_action_button.get_meta("item_id", ""))
+		== focused_item_id
+		and not ship_action_button.disabled
+	):
+		ship_action_button.grab_focus()
+		return
+
+	# Restore focus to scenery or upgrade controls when appropriate.
+	for grid in [track_grid, upgrade_grid]:
 		if not is_instance_valid(grid) or not grid.is_visible_in_tree():
 			continue
+
 		for card in grid.get_children():
 			var column := (card as PanelContainer).get_child(0)
+
 			for control in column.get_children():
 				if (
 					control is Button

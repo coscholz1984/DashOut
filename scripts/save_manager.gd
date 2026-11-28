@@ -262,11 +262,14 @@ func effect_color(key: String) -> Color:
 		return Color.html(hex)
 	return Color.html(str(EFFECT_COLORS.get(key, "ffffff")))
 
-## Updates a customizable effect colour and immediately saves the change.
+## Updates a customizable effect colour without saving it immediately.
 func set_effect_color(key: String, color: Color) -> void:
 	if not EFFECT_COLORS.has(key):
 		return
 	data[key] = color.to_html(false)
+
+## Saves the current game data to disk.
+func save_effect_colors() -> void:
 	persist()
 
 ## Returns the equipped track theme, falling back to the default theme
