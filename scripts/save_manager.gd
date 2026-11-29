@@ -227,7 +227,7 @@ static func default_data() -> Dictionary:
 		"effect_flame": "4080ff",
 		"effect_shot": "7326ff",
 		"effect_overdrive": "a855f7",
-		"ship_model": "slim", "owned_models": ["slim"],
+		"ship_model": "spectre", "owned_models": ["spectre"],
 		"upgrade_levels": {},
 		"fullscreen": false,
 		"full_shadows": false,
@@ -347,14 +347,22 @@ func _load() -> void:
 	data.owned_tracks = data.owned_tracks.filter(func(id): return TRACK_SKINS.any(func(skin): return skin.id == id))
 	if not data.owned_tracks.has("day"): data.owned_tracks.append("day")
 
-	# Discard unknown model identifiers and always retain the free default.
-	# Fall back to Slimline if the equipped model is no longer available.
-	data.owned_models = data.owned_models.filter(func(id): return SHIP_MODELS.any(func(model): return model.id == id))
-	if not data.owned_models.has("slim"): data.owned_models.append("slim")
-	if SHIP_MODELS.all(func(model): return model.id != data.ship_model):
-		# Legacy saves with a removed procedural hull id fall
-		# back to the Slimline beginner ship (catalog index 0).
-		data.ship_model = "slim"
+	# Discard unknown model identifiers and always retain the starter ship.
+	data.owned_models = data.owned_models.filter(
+		func(id): return SHIP_MODELS.any(
+			func(model): return model.id == id
+		)
+	)
+
+	if not data.owned_models.has("spectre"):
+		data.owned_models.append("spectre")
+
+	# Fall back to the Spectre if the equipped model is unknown or not owned.
+	if (
+		SHIP_MODELS.all(func(model): return model.id != data.ship_model)
+		or not data.owned_models.has(data.ship_model)
+	):
+		data.ship_model = "spectre"
 
 	# Keep only known upgrades and clamp saved levels to their valid ranges.
 	var clean_levels := {}
