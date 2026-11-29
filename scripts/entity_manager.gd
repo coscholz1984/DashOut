@@ -25,11 +25,10 @@ var spawn_cooldown := 1.2
 ## Forward speed of the SUPER SHOT shockwave relative to the player.
 const WAVE_SPEED := 140.0
 
-## Player-versus-traffic collision thresholds, measured between
-## object centres. Smaller values allow slight visual overlap
-## before a collision registers, making near misses more forgiving.
-const CRASH_DX := 1.1
-const CRASH_DZ := 2.3
+## Minimum overlap required before a traffic collision registers.
+## This allows slight visual contact and makes near misses more forgiving.
+const CRASH_OVERLAP_X := 0.85
+const CRASH_OVERLAP_Z := 1.95
 
 ## Available traffic colour schemes.
 ## Each entry provides the body, roof and accent colours expected
@@ -1021,34 +1020,34 @@ func update_ents(delta: float) -> void:
 
 				# Only active traffic can collide with the player.
 				if closure_state == "driving" or closure_state == "braking":
-					var dx := absf(
-						_get_lane_center(int(entity.lane), float(entity.z))
-						- host.player.position.x
+					var traffic_ship := entity.node as TrafficShip
+
+					var player_rect: Rect2 = host.player.get_collision_rect()
+					var traffic_rect: Rect2 = traffic_ship.get_collision_rect()
+
+					# Traffic moves in the positive Z direction. Extend its footprint
+					# backwards by the distance travelled this frame to prevent tunnelling.
+					var travel_distance := absf(car_speed) * delta
+					traffic_rect = traffic_rect.grow_individual(
+						0.0, travel_distance, 0.0, 0.0
 					)
+
+					var overlap := player_rect.intersection(traffic_rect)
 
 					if (
 						not entity.get("hitdone", false)
-						and dx < CRASH_DX
-						# Expand the collision window by the distance travelled this frame
-						# so fast traffic cannot pass through the player between updates.
-						and absf(entity.z - host.player.position.z)
-						< CRASH_DZ + absf(car_speed) * delta
+						and overlap.size.x > CRASH_OVERLAP_X
+						and overlap.size.y > CRASH_OVERLAP_Z
 					):
 						entity.hitdone = true
 
 						if Time.get_ticks_msec() < host.shield_until:
 							host.shake = 1.0
-							# Ramming through traffic SURGES the dome.
 							near_miss.emit(1.0)
-							# A shielded collision surges the dome effect.
 							AudioManager.play("crash")
-							# The shield protects the player, but the colliding traffic ship
-							# is still destroyed.
 							_vaporise(entity.node)
 							continue
 						else:
-							# Pass the colliding node to main.gd so it can also be destroyed
-							# if this crash ends the run.
 							player_crashed.emit(entity.node)
 							return
 

@@ -85,6 +85,17 @@ var engine_flame_positions: Array[Vector3] = [
 ## Horizontal anchor positions for the wing light-lanes.
 var wing_anchors: Array[float] = [-0.85, 0.85]
 
+## Collision footprint derived from the final, assembled hull geometry.
+## The values are measured after the model's scale, rotation, positional
+## correction and child transforms have been applied. They describe the
+## spawned ship, not the source model asset.
+##
+## Coordinates are relative to the hull's local coordinate system.
+## The centre is the geometric centre of the hull's X/Z footprint.
+var collision_center := Vector2.ZERO
+var collision_half_width := 0.0
+var collision_half_length := 0.0
+
 func _init(craft_skin: Dictionary, as_preview: bool = false) -> void:
 	skin = craft_skin
 	preview_mode = as_preview
@@ -121,6 +132,10 @@ func _ready() -> void:
 		_:
 			_build_classic_hull()
 
+	# Measure the completed hull before adding glass and race effects.
+	_calculate_collision_bounds()
+	_add_glass_skin(hull)
+	
 	# Wrap only the completed hull. Engine and race effects are
 	# added afterwards and remain outside the glass skin.
 	_add_glass_skin(hull)
@@ -133,6 +148,80 @@ func _ready() -> void:
 	_build_engine_effects()
 	_build_race_effects()
 
+## Calculates the ship's collision footprint from its completed hull.
+##
+## Every mesh's local AABB is transformed into hull-local coordinates.
+## This includes imported-model corrections and nested mesh transforms,
+## but excludes effects added after this function is called.
+func _calculate_collision_bounds() -> void:
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+
+	for mesh_node in hull.find_children("*", "MeshInstance3D", true, false):
+		var mesh := mesh_node as MeshInstance3D
+		if mesh.mesh == null:
+			continue
+
+		var aabb := mesh.mesh.get_aabb()
+
+		# Transform all eight AABB corners into the hull's local space.
+		for i in range(8):
+			var corner := Vector3(
+				aabb.position.x + (aabb.size.x if (i & 1) != 0 else 0.0),
+				aabb.position.y + (aabb.size.y if (i & 2) != 0 else 0.0),
+				aabb.position.z + (aabb.size.z if (i & 4) != 0 else 0.0)
+			)
+			var local_corner := hull.to_local(mesh.to_global(corner))
+
+			min_x = minf(min_x, local_corner.x)
+			max_x = maxf(max_x, local_corner.x)
+			min_z = minf(min_z, local_corner.z)
+			max_z = maxf(max_z, local_corner.z)
+
+	if min_x == INF:
+		push_warning("[PlayerShip] No hull meshes found for collision bounds.")
+		return
+
+	collision_center = Vector2(
+		(min_x + max_x) * 0.5,
+		(min_z + max_z) * 0.5
+	)
+	collision_half_width = (max_x - min_x) * 0.5
+	collision_half_length = (max_z - min_z) * 0.5
+
+
+## Returns the ship's current collision footprint as a world-space
+## X/Z rectangle. The hull transform accounts for steering and banking.
+func get_collision_rect() -> Rect2:
+	var frame := hull.global_transform
+	var center := Vector3(collision_center.x, 0.0, collision_center.y)
+
+	var corners := [
+		Vector3(-collision_half_width, 0.0, -collision_half_length),
+		Vector3( collision_half_width, 0.0, -collision_half_length),
+		Vector3(-collision_half_width, 0.0,  collision_half_length),
+		Vector3( collision_half_width, 0.0,  collision_half_length)
+	]
+
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+
+	for corner in corners:
+		var world_corner: Vector3 = frame * (center + corner)
+
+		min_x = minf(min_x, world_corner.x)
+		max_x = maxf(max_x, world_corner.x)
+		min_z = minf(min_z, world_corner.z)
+		max_z = maxf(max_z, world_corner.z)
+
+	return Rect2(
+		Vector2(min_x, min_z),
+		Vector2(max_x - min_x, max_z - min_z)
+	)
 
 ## Imported Slimline racer.
 ## Uses its own materials and textures, with the selected body colour
@@ -623,6 +712,19 @@ func _build_twinfin_hull() -> void:
 		Vector3(0.0, 0.4, 1.86)
 	]
 	wing_anchors = [-0.96, 0.96]
+
+
+## Updates a selected effect colour on the existing ship materials.
+## This allows garage customisation to affect the active ship immediately.
+func set_effect_color(key: String, color: Color) -> void:
+	match key:
+		"effect_flame":
+			effect_flame = color
+
+			for flame in flames:
+				var material := flame.material_override as ShaderMaterial
+				if material:
+					material.set_shader_parameter("flame_color", color)
 
 
 ## Builds the exhaust flames and blob shadow shared by all hulls.

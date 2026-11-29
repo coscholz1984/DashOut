@@ -86,6 +86,16 @@ var flame_y := 0.0
 ## Exhaust size multiplier for the selected model.
 var flame_size := 1.0
 
+## Collision footprint derived from the final, assembled hull geometry.
+## The bounds include model scale, rotation, positional corrections and
+## nested mesh transforms. They describe the spawned ship, not its
+## source model asset.
+##
+## Coordinates are relative to the TrafficShip root.
+var collision_center := Vector2.ZERO
+var collision_half_width := 0.0
+var collision_half_length := 0.0
+
 func _init(craft_skin: Dictionary, is_oncoming: bool, relative_speed: float) -> void:
 	skin = craft_skin
 	oncoming = is_oncoming
@@ -93,8 +103,17 @@ func _init(craft_skin: Dictionary, is_oncoming: bool, relative_speed: float) -> 
 
 func _ready() -> void:
 	# Prefer an imported model; use the procedural pod if unavailable.
-	if _build_imported_hull() == null:
+	var imported_hull := _build_imported_hull()
+
+	if imported_hull == null:
 		_build_procedural_hull()
+		# Procedural hull meshes are direct children of this node.
+		_calculate_collision_bounds(self)
+	else:
+		# Imported hull meshes are grouped under the imported model.
+		# This excludes the engine flames added by the model builder.
+		_calculate_collision_bounds(imported_hull)
+
 	if not oncoming:
 		rotation.y = PI
 	# The shadow offset follows the sun direction. Same-direction ships
@@ -115,6 +134,96 @@ func _ready() -> void:
 	# phase-dependent hover offset. This prevents it from clipping
 	# below the road surface.
 	blob.position.y = 0.175 - position.y
+
+
+## Calculates the collision footprint from the completed hull geometry.
+##
+## Each mesh's local AABB is transformed into TrafficShip-local space.
+## This accounts for all model corrections and nested transforms.
+## Only meshes below hull_root are included, excluding visual effects.
+func _calculate_collision_bounds(hull_root: Node3D) -> void:
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+
+	for mesh_node in hull_root.find_children(
+		"*", "MeshInstance3D", true, false
+	):
+		var mesh := mesh_node as MeshInstance3D
+		if mesh.mesh == null:
+			continue
+
+		var aabb := mesh.mesh.get_aabb()
+
+		# Transform all eight AABB corners into TrafficShip-local space.
+		for i in range(8):
+			var corner := Vector3(
+				aabb.position.x + (
+					aabb.size.x if (i & 1) != 0 else 0.0
+				),
+				aabb.position.y + (
+					aabb.size.y if (i & 2) != 0 else 0.0
+				),
+				aabb.position.z + (
+					aabb.size.z if (i & 4) != 0 else 0.0
+				)
+			)
+			var local_corner: Vector3 = to_local(
+				mesh.to_global(corner)
+			)
+
+			min_x = minf(min_x, local_corner.x)
+			max_x = maxf(max_x, local_corner.x)
+			min_z = minf(min_z, local_corner.z)
+			max_z = maxf(max_z, local_corner.z)
+
+	if min_x == INF:
+		push_warning(
+			"[TrafficShip] No hull meshes found for collision bounds."
+		)
+		return
+
+	collision_center = Vector2(
+		(min_x + max_x) * 0.5,
+		(min_z + max_z) * 0.5
+	)
+	collision_half_width = (max_x - min_x) * 0.5
+	collision_half_length = (max_z - min_z) * 0.5
+
+
+## Returns the current collision footprint as a world-space X/Z rectangle.
+## The TrafficShip root transform accounts for its position and orientation.
+func get_collision_rect() -> Rect2:
+	var frame := global_transform
+	var center := Vector3(
+		collision_center.x, 0.0, collision_center.y
+	)
+
+	var corners := [
+		Vector3(-collision_half_width, 0.0, -collision_half_length),
+		Vector3( collision_half_width, 0.0, -collision_half_length),
+		Vector3(-collision_half_width, 0.0,  collision_half_length),
+		Vector3( collision_half_width, 0.0,  collision_half_length)
+	]
+
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+
+	for corner in corners:
+		var world_corner: Vector3 = frame * (center + corner)
+
+		min_x = minf(min_x, world_corner.x)
+		max_x = maxf(max_x, world_corner.x)
+		min_z = minf(min_z, world_corner.z)
+		max_z = maxf(max_z, world_corner.z)
+
+	return Rect2(
+		Vector2(min_x, min_z),
+		Vector2(max_x - min_x, max_z - min_z)
+	)
 
 
 ## Loads a randomly selected imported traffic model.
