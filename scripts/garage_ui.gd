@@ -7,9 +7,13 @@ extends Control
 
 signal track_selected(skin: Dictionary)
 signal model_selected(model: Dictionary)
-signal upgrade_selected(upgrade: Dictionary)
+signal upgrade_selected(upgrade: Dictionary, ship_id: String)
 signal effect_color_changed(key: String, color: Color)
 signal close_requested
+
+var ship_page: VBoxContainer
+var themes_page: ScrollContainer
+var race_active := false
 
 var cash_label: Label
 var equipped_label: Label
@@ -21,8 +25,12 @@ var ship_name_label: Label
 var ship_affiliation_label: Label
 var ship_description_label: Label
 var ship_stats_container: VBoxContainer
+var upgrade_section: VBoxContainer
 var ship_action_button: Button
 var ship_page_counter: Label
+var race_restriction_notice: PanelContainer
+var previous_ship_button: Button
+var next_ship_button: Button
 
 ## Colour pickers in the EFFECTS tab, keyed by their SaveManager
 ## field names ("effect_flame", "effect_shot", "effect_overdrive").
@@ -187,13 +195,57 @@ func _build_ui() -> void:
 	# ---------------------------------------------------------
 	# SHIP presentation page.
 	# ---------------------------------------------------------
-	var ship_page := VBoxContainer.new()
+	ship_page = VBoxContainer.new()
 	ship_page.name = "SHIP"
 	ship_page.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_page.add_theme_constant_override("separation", 8)
 	tabs.add_child(ship_page)
+	
+	# ---------------------------------------------------------
+	# Race restriction notice.
+	# Remains visible while the ship details are scrolled.
+	# ---------------------------------------------------------
+	race_restriction_notice = PanelContainer.new()
+	race_restriction_notice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
+	var notice_style := StyleBoxFlat.new()
+	notice_style.bg_color = Color(0.12, 0.055, 0.17, 0.95)
+	notice_style.border_color = Color(0.72, 0.3, 1.0, 0.85)
+	notice_style.set_border_width_all(1)
+	notice_style.set_corner_radius_all(4)
+	notice_style.content_margin_left = 12.0
+	notice_style.content_margin_right = 12.0
+	notice_style.content_margin_top = 8.0
+	notice_style.content_margin_bottom = 8.0
+	race_restriction_notice.add_theme_stylebox_override(
+		"panel", notice_style
+	)
+
+	var notice_content := VBoxContainer.new()
+	notice_content.add_theme_constant_override("separation", 3)
+	race_restriction_notice.add_child(notice_content)
+
+	var notice_title := _label("🔒 RACE IN PROGRESS", 14)
+	notice_title.add_theme_color_override(
+		"font_color", Color("#d99aff")
+	)
+	notice_content.add_child(notice_title)
+
+	var notice_description := _label(
+	    "You can inspect your current ship, but ship selection and "
+		+ "upgrades are only available between races.",
+		12
+	)
+	notice_description.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	notice_description.add_theme_color_override(
+		"font_color", Color(0.85, 0.82, 0.92)
+	)
+	notice_content.add_child(notice_description)
+
+	race_restriction_notice.visible = false
+	ship_page.add_child(race_restriction_notice)
+	
 	var ship_scroll := ScrollContainer.new()
 	ship_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -217,6 +269,23 @@ func _build_ui() -> void:
 	# Ship identity.
 	ship_name_label = _label("", 28)
 	ship_content.add_child(ship_name_label)
+	
+	var stats_legend := HBoxContainer.new()
+	stats_legend.add_theme_constant_override("separation", 16)
+
+	var base_legend := _label("■ BASE PERFORMANCE", 11)
+	base_legend.add_theme_color_override(
+		"font_color", Color("#36e6df")
+	)
+	stats_legend.add_child(base_legend)
+
+	var upgrade_legend := _label("■ UPGRADES", 11)
+	upgrade_legend.add_theme_color_override(
+		"font_color", Color("#c45cff")
+	)
+	stats_legend.add_child(upgrade_legend)
+
+	ship_content.add_child(stats_legend)
 
 	ship_affiliation_label = _label("", 14)
 	ship_affiliation_label.add_theme_color_override(
@@ -241,12 +310,101 @@ func _build_ui() -> void:
 	ship_stats_container.add_theme_constant_override("separation", 5)
 	ship_content.add_child(ship_stats_container)
 
-	# Customisation.
-	ship_content.add_child(_label("CUSTOMISATION", 17))
+	# Purchasable gameplay upgrades.
+	upgrade_section = VBoxContainer.new()
+	upgrade_section.add_theme_constant_override("separation", 8)
+	ship_content.add_child(upgrade_section)
+
+	upgrade_section.add_child(_label("RACE SYSTEM UPGRADES", 17))
+
+	upgrade_grid = GridContainer.new()
+	upgrade_grid.columns = 2
+	upgrade_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	upgrade_grid.add_theme_constant_override("v_separation", 8)
+	upgrade_section.add_child(upgrade_grid)
+
+	# Buy/equip action.
+	ship_action_button = Button.new()
+	ship_action_button.custom_minimum_size = Vector2(0, 42)
+	ship_action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ship_action_button.pressed.connect(_on_ship_action_pressed)
+	ship_content.add_child(ship_action_button)
+
+	# ---------------------------------------------------------
+	# Ship navigation.
+	# Keep the arrows outside the scroll container.
+	# ---------------------------------------------------------
+	var navigation := HBoxContainer.new()
+	navigation.add_theme_constant_override("separation", 10)
+	ship_page.add_child(navigation)
+
+	previous_ship_button = Button.new()
+	previous_ship_button .text = "◀"
+	previous_ship_button.custom_minimum_size = Vector2(64, 48)
+	previous_ship_button.add_theme_font_size_override("font_size", 24)
+	previous_ship_button.pressed.connect(_show_previous_ship)
+	navigation.add_child(previous_ship_button)
+
+	var navigation_spacer := Control.new()
+	navigation_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_child(navigation_spacer)
+
+	ship_page_counter = _label("", 13)
+	ship_page_counter.add_theme_font_size_override("font_size", 17)
+	ship_page_counter.custom_minimum_size = Vector2(65, 0)
+	ship_page_counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	ship_page_counter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	navigation.add_child(ship_page_counter)
+
+	var navigation_spacer_right := Control.new()
+	navigation_spacer_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	navigation.add_child(navigation_spacer_right)
+
+	next_ship_button = Button.new()
+	next_ship_button.text = "▶"
+	next_ship_button.custom_minimum_size = Vector2(64, 48)
+	next_ship_button.add_theme_font_size_override("font_size", 24)
+	next_ship_button.pressed.connect(_show_next_ship)
+	navigation.add_child(next_ship_button)
+
+	# =========================================================
+	# SCENERY SKINS page.
+	# =========================================================
+	var track_scroll := ScrollContainer.new()
+	track_scroll.name = "THEMES"
+	track_scroll.horizontal_scroll_mode = (
+		ScrollContainer.SCROLL_MODE_DISABLED
+	)
+	track_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	var track_margin := MarginContainer.new()
+	track_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_margin.add_theme_constant_override("margin_top", 12)
+	track_margin.add_theme_constant_override("margin_left", 4)
+	track_margin.add_theme_constant_override("margin_right", 4)
+	track_scroll.add_child(track_margin)
+
+	var track_column := VBoxContainer.new()
+	track_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_column.add_theme_constant_override("separation", 12)
+	track_margin.add_child(track_column)
+
+	track_grid = GridContainer.new()
+	track_grid.columns = 2
+	track_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	track_grid.add_theme_constant_override("h_separation", 10)
+	track_grid.add_theme_constant_override("v_separation", 10)
+	track_column.add_child(track_grid)
+	
+	# ---------------------------------------------------------
+	# Effect colour customization.
+	# ---------------------------------------------------------
+	track_column.add_child(_label("EFFECT COLOURS", 17))
 
 	var customization_row := HBoxContainer.new()
 	customization_row.add_theme_constant_override("separation", 12)
-	ship_content.add_child(customization_row)
+	track_column.add_child(customization_row)
 
 	for entry in [
 		["effect_flame", "EXH"],
@@ -276,97 +434,15 @@ func _build_ui() -> void:
 
 	var customization_hint := _label(
 		"Customise your exhaust, plasma and overdrive effects.",
-		11
+		12
 	)
 	customization_hint.add_theme_color_override(
 		"font_color", Color(0.65, 0.72, 0.82)
 	)
-	ship_content.add_child(customization_hint)
-
-	# Existing gameplay upgrades.
-	ship_content.add_child(_label("RACE SYSTEM UPGRADES", 17))
-
-	upgrade_grid = GridContainer.new()
-	upgrade_grid.columns = 1
-	upgrade_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	upgrade_grid.add_theme_constant_override("v_separation", 8)
-	ship_content.add_child(upgrade_grid)
-
-	# Buy/equip action.
-	ship_action_button = Button.new()
-	ship_action_button.custom_minimum_size = Vector2(0, 42)
-	ship_action_button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ship_action_button.pressed.connect(_on_ship_action_pressed)
-	ship_content.add_child(ship_action_button)
-
-	# ---------------------------------------------------------
-	# Ship navigation.
-	# Keep the arrows outside the scroll container.
-	# ---------------------------------------------------------
-	var navigation := HBoxContainer.new()
-	navigation.add_theme_constant_override("separation", 10)
-	ship_page.add_child(navigation)
-
-	var previous_button := Button.new()
-	previous_button.text = "◀"
-	previous_button.custom_minimum_size = Vector2(64, 48)
-	previous_button.add_theme_font_size_override("font_size", 24)
-	previous_button.pressed.connect(_show_previous_ship)
-	navigation.add_child(previous_button)
-
-	var navigation_spacer := Control.new()
-	navigation_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	navigation.add_child(navigation_spacer)
-
-	ship_page_counter = _label("", 13)
-	ship_page_counter.add_theme_font_size_override("font_size", 17)
-	ship_page_counter.custom_minimum_size = Vector2(65, 0)
-	ship_page_counter.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	ship_page_counter.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	navigation.add_child(ship_page_counter)
-
-	var navigation_spacer_right := Control.new()
-	navigation_spacer_right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	navigation.add_child(navigation_spacer_right)
-
-	var next_button := Button.new()
-	next_button.text = "▶"
-	next_button.custom_minimum_size = Vector2(64, 48)
-	next_button.add_theme_font_size_override("font_size", 24)
-	next_button.pressed.connect(_show_next_ship)
-	navigation.add_child(next_button)
-
-	# =========================================================
-	# SCENERY SKINS page.
-	# =========================================================
-	var track_scroll := ScrollContainer.new()
-	track_scroll.name = "SCENERY SKINS"
-	track_scroll.horizontal_scroll_mode = (
-		ScrollContainer.SCROLL_MODE_DISABLED
-	)
-	track_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	track_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-
-	var track_margin := MarginContainer.new()
-	track_margin.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	track_margin.add_theme_constant_override("margin_top", 12)
-	track_margin.add_theme_constant_override("margin_left", 4)
-	track_margin.add_theme_constant_override("margin_right", 4)
-	track_scroll.add_child(track_margin)
-
-	var track_column := VBoxContainer.new()
-	track_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	track_column.add_theme_constant_override("separation", 12)
-	track_margin.add_child(track_column)
-
-	track_grid = GridContainer.new()
-	track_grid.columns = 2
-	track_grid.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	track_grid.add_theme_constant_override("h_separation", 10)
-	track_grid.add_theme_constant_override("v_separation", 10)
-	track_column.add_child(track_grid)
-
-	tabs.add_child(track_scroll)
+	track_column.add_child(customization_hint)
+	
+	themes_page = track_scroll
+	tabs.add_child(themes_page)
 
 	# =========================================================
 	# RIGHT: live 3D preview.
@@ -413,6 +489,62 @@ func _build_ui() -> void:
 
 	_build_preview_world()
 
+## Updates the ship page for normal garage or race-active mode.
+func _update_race_restriction_notice() -> void:
+	if is_instance_valid(race_restriction_notice):
+		race_restriction_notice.visible = race_active
+
+	if is_instance_valid(previous_ship_button):
+		previous_ship_button.disabled = race_active
+
+	if is_instance_valid(previous_ship_button):
+		previous_ship_button.visible = not race_active
+
+	if is_instance_valid(next_ship_button):
+		next_ship_button.visible = not race_active
+
+	if is_instance_valid(ship_page_counter):
+		ship_page_counter.visible = not race_active
+		
+	if is_instance_valid(ship_action_button):
+		ship_action_button.visible = not race_active
+
+	if is_instance_valid(upgrade_section):
+		upgrade_section.visible = not race_active
+
+## Disables or enables all buttons inside the upgrade grid.
+func _set_upgrade_buttons_disabled(
+	parent: Node,
+	disabled: bool
+) -> void:
+	for child in parent.get_children():
+		if child is Button:
+			child.disabled = disabled
+
+		_set_upgrade_buttons_disabled(child, disabled)
+
+## Updates the garage between normal and race-active modes.
+func set_race_active(active: bool) -> void:
+	race_active = active
+
+	if not is_instance_valid(tabs):
+		return
+
+	# Keep both tabs available, including during a race.
+	tabs.set_tab_hidden(
+		tabs.get_tab_idx_from_control(ship_page),
+		false
+	)
+	tabs.set_tab_hidden(
+		tabs.get_tab_idx_from_control(themes_page),
+		false
+	)
+
+	# Preserve the player's current tab.
+	if active and tabs.current_tab < 0:
+		tabs.current_tab = 0
+
+	_update_race_restriction_notice()
 
 # =============================================================
 # SHIP PRESENTATION
@@ -430,6 +562,9 @@ func _current_ship_model() -> Dictionary:
 ## Displays a catalog entry by index.
 ## Navigation wraps around at both ends of the catalog.
 func _show_ship_page(index: int) -> void:
+	if race_active:
+		return
+	
 	if SaveManager.SHIP_MODELS.is_empty():
 		return
 
@@ -444,11 +579,15 @@ func _show_ship_page(index: int) -> void:
 
 
 func _show_previous_ship() -> void:
+	if race_active:
+		return
 	var index := _ship_model_index()
 	_show_ship_page(index - 1)
 
 
 func _show_next_ship() -> void:
+	if race_active:
+		return
 	var index := _ship_model_index()
 	_show_ship_page(index + 1)
 
@@ -482,6 +621,18 @@ func _refresh_ship_page() -> void:
 	_update_ship_stats(model)
 	_update_ship_customisation()
 	_update_ship_action(model)
+	
+	# Only owned ships can receive upgrades.
+	var ship_id := str(model.get("id", selected_model_id))
+	var ship_owned: bool = SaveManager.data.owned_models.has(ship_id)
+
+	upgrade_section.visible = ship_owned and not race_active
+
+	_clear_grid(upgrade_grid)
+
+	if ship_owned:
+		for upgrade in SaveManager.SHIP_UPGRADES:
+			upgrade_grid.add_child(_make_upgrade_card(upgrade, ship_id))
 
 	var index := _ship_model_index()
 	ship_page_counter.text = "%d / %d" % [
@@ -490,62 +641,75 @@ func _refresh_ship_page() -> void:
 	]
 
 
-## Builds the performance bars from the ship's stats dictionary.
+## Builds performance bars from the ship's physical properties.
+## Base performance is shown in cyan; upgrade contributions in purple.
 func _update_ship_stats(model: Dictionary) -> void:
 	for child in ship_stats_container.get_children():
 		ship_stats_container.remove_child(child)
 		child.queue_free()
 
-	var stats: Dictionary = model.get("stats", {})
+	var ship_id := str(model.id)
 
 	var stat_names := [
-		["speed", "SPEED"],
+		["top_speed", "TOP SPEED"],
 		["acceleration", "ACCELERATION"],
+		["braking", "BRAKING"],
 		["handling", "HANDLING"],
-		["defence", "DEFENCE"],
-		["firepower", "FIREPOWER"],
+		["ammo_capacity", "AMMO CAPACITY"],
+		["shield_duration", "SHIELD DURATION"],
+		["max_lives", "MAX LIVES"],
 	]
 
 	for entry in stat_names:
-		var key: String = entry[0]
+		var stat_id: String = entry[0]
 		var title: String = entry[1]
-		var value := clampi(int(stats.get(key, 0)), 0, 10)
+
+		var values: Dictionary = SaveManager.get_ship_stat_bar_values(
+			ship_id, stat_id
+		)
+
+		var base_rating := float(values.get("base", 0.0))
+		var upgrade_rating := float(values.get("upgrade", 0.0))
+		var total_rating := float(values.get("total", 0.0))
 
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 8)
 
-		var caption := _label(title, 14)
+		var caption := _label(title, 13)
 		caption.custom_minimum_size.x = 115
 		row.add_child(caption)
 
-		var bar := ProgressBar.new()
-		bar.min_value = 0
-		bar.max_value = 10
-		bar.value = value
-		bar.show_percentage = false
+		# Bar background.
+		var bar := Control.new()
+		bar.custom_minimum_size = Vector2(0, 15)
 		bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		bar.custom_minimum_size.y = 15
-
-		# Dark background with a subtle cyan border.
-		var bar_background := StyleBoxFlat.new()
-		bar_background.bg_color = Color("#10252f")
-		bar_background.border_color = Color("#176b78")
-		bar_background.set_border_width_all(1)
-		bar_background.set_corner_radius_all(3)
-
-		# Bright neon-teal fill.
-		var bar_fill := StyleBoxFlat.new()
-		bar_fill.bg_color = Color("#36e6df")
-		bar_fill.set_corner_radius_all(3)
-
-		bar.add_theme_stylebox_override("background", bar_background)
-		bar.add_theme_stylebox_override("fill", bar_fill)
-
 		row.add_child(bar)
 
-		var value_label := _label("%d / 10" % value, 14)
+		var background := ColorRect.new()
+		background.color = Color("#10252f")
+		background.set_anchors_and_offsets_preset(
+			Control.PRESET_FULL_RECT
+		)
+		bar.add_child(background)
+
+		# Base performance: neon cyan.
+		var base_fill := ColorRect.new()
+		base_fill.color = Color("#36e6df")
+		base_fill.anchor_right = clampf(base_rating / 10.0, 0.0, 1.0)
+		base_fill.anchor_bottom = 1.0
+		bar.add_child(base_fill)
+
+		# Upgrade contribution: neon purple.
+		var upgrade_fill := ColorRect.new()
+		upgrade_fill.color = Color("#c45cff")
+		upgrade_fill.anchor_left = clampf(base_rating / 10.0, 0.0, 1.0)
+		upgrade_fill.anchor_right = clampf(total_rating / 10.0, 0.0, 1.0)
+		upgrade_fill.anchor_bottom = 1.0
+		bar.add_child(upgrade_fill)
+
+		var value_label := _label("%.1f / 10" % total_rating, 13)
 		value_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		value_label.custom_minimum_size.x = 48
+		value_label.custom_minimum_size.x = 55
 		row.add_child(value_label)
 
 		ship_stats_container.add_child(row)
@@ -582,6 +746,8 @@ func _update_ship_action(model: Dictionary) -> void:
 ## The page action uses the existing model_selected signal.
 ## main.gd continues to handle the actual purchase or equip.
 func _on_ship_action_pressed() -> void:
+	if race_active:
+		return
 	var model := _current_ship_model()
 	if model.is_empty():
 		return
@@ -746,10 +912,9 @@ func refresh() -> void:
 		str(track_skin.name)
 	]
 
-	# Keep the displayed ship if possible.
-	# Otherwise, fall back to the currently equipped model.
-	if _current_ship_model().is_empty():
-		selected_model_id = str(SaveManager.data.ship_model)
+	# Always display the currently equipped ship when opening or refreshing
+	# the garage, regardless of the previously inspected ship.
+	selected_model_id = str(SaveManager.data.ship_model)
 
 	_refresh_ship_page()
 
@@ -758,12 +923,6 @@ func refresh() -> void:
 
 	for skin in SaveManager.TRACK_SKINS:
 		track_grid.add_child(_make_card("track", skin))
-
-	# Existing global race-system upgrades.
-	_clear_grid(upgrade_grid)
-
-	for upgrade in SaveManager.UPGRADES:
-		upgrade_grid.add_child(_make_upgrade_card(upgrade))
 
 	# Rebuild the preview environment and displayed ship.
 	_refresh_preview_theme()
@@ -969,10 +1128,14 @@ func _make_model_card(model: Dictionary) -> PanelContainer:
 
 ## Creates an upgrade card showing its current tier, effect
 ## and the purchase option for the next tier.
-func _make_upgrade_card(item: Dictionary) -> PanelContainer:
+func _make_upgrade_card(
+	item: Dictionary,
+	ship_id: String
+) -> PanelContainer:
 	var id := str(item.id)
-	var level: int = SaveManager.get_upgrade_level(id)
-	var max_level: int = SaveManager.get_upgrade_max_level(id)
+
+	var level: int = SaveManager.get_ship_upgrade_level(ship_id, id)
+	var max_level: int = SaveManager.get_ship_upgrade_max_level(id)
 	var maxed := level >= max_level
 	var price := 0
 	if not maxed:
@@ -1013,7 +1176,7 @@ func _make_upgrade_card(item: Dictionary) -> PanelContainer:
 	tier_label.add_theme_color_override("font_color", Color("51cf5e"))
 	column.add_child(tier_label)
 
-	var desc_label := _label(str(item.desc), 12)
+	var desc_label := _label(str(item.get("desc", "")), 12)
 	desc_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	desc_label.add_theme_color_override("font_color", Color(0.8, 0.85, 0.95))
 	column.add_child(desc_label)
@@ -1036,40 +1199,37 @@ func _make_upgrade_card(item: Dictionary) -> PanelContainer:
 		button.disabled = SaveManager.data.cash < price
 
 	button.pressed.connect(func():
+		if race_active:
+			return
 		focused_item_id = str(item.id)
-		upgrade_selected.emit(item)
+		upgrade_selected.emit(item, ship_id)
 	)
 	column.add_child(button)
 
 	return card
 
 
-## Returns the current gameplay effect of an upgrade at the given tier.
+## Returns the current effect of a ship upgrade at the given tier.
 func _upgrade_effect_text(id: String, level: int) -> String:
+	if level <= 0:
+		return "No upgrades installed"
+
 	match id:
-		"hull":
-			return "Start lives: %d (+%d)" % [
-				RaceSession.START_LIVES
-					+ level * RaceSession.UPGRADE_LIVES_PER_TIER,
-				level * RaceSession.UPGRADE_LIVES_PER_TIER
-			]
-		"ammo_depot":
-			return "Start ammo: %d (+%d)" % [
-				RaceSession.START_AMMO
-					+ level * RaceSession.UPGRADE_AMMO_PER_TIER,
-				level * RaceSession.UPGRADE_AMMO_PER_TIER
-			]
-		"recycler":
-			var shield_sec: float = (
-				RaceSession.SHIELD_DURATION_SEC
-				+ float(level)
-				* RaceSession.UPGRADE_SHIELD_SEC_PER_TIER
-			)
-			return "Shield: %ds (+%ds)" % [
-				int(shield_sec),
-				int(float(level)
-					* RaceSession.UPGRADE_SHIELD_SEC_PER_TIER)
-			]
+		"top_speed":
+			return "+%.1f%% top speed" % (level * 2.5)
+		"acceleration":
+			return "+%d%% acceleration" % (level * 6)
+		"braking":
+			return "+%d%% braking" % (level * 6)
+		"handling":
+			return "+%d%% handling" % (level * 6)
+		"ammo_capacity":
+			return "+%d starting ammo and capacity" % (level * 2)
+		"shield_duration":
+			return "+%.1f seconds shield duration" % (level * 0.5)
+		"max_lives":
+			return "+%d starting and maximum lives" % level
+
 	return ""
 
 

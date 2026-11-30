@@ -36,23 +36,18 @@ const OVERDRIVE_MAX_BONUS := OVERDRIVE_MAX_SPEED - MAX_SPEED
 ## Current overdrive bonus in m/s, added to the normal speed limit.
 var overdrive_speed := 0.0
 
-## Lives available during a run. Crashes consume lives, while
-## life pickups can restore them up to MAX_LIVES.
-## Lives are reset for each run and are not persisted.
-const START_LIVES := 3
-const MAX_LIVES := 9
+## Snapshot of the selected ship's effective performance for this run.
+var ship_performance: Dictionary = {}
 
-## Starting ammunition before applying the Ammo Depot upgrade.
-const START_AMMO := 15
-
-## Base shield pickup duration before applying the upgrade bonus.
-const SHIELD_DURATION_SEC := 3.0
-
-## Additional effect granted by each upgrade tier.
-## Applied using the corresponding upgrade level in SaveManager.
-const UPGRADE_LIVES_PER_TIER := 1
-const UPGRADE_AMMO_PER_TIER := 5
-const UPGRADE_SHIELD_SEC_PER_TIER := 2.0
+## Effective ship performance and resource limits.
+var ship_max_speed := MAX_SPEED
+var ship_acceleration := 1.0
+var ship_braking := 1.0
+var speed_per_throttle := SPEED_PER_THROTTLE
+var max_lives := 6
+var ammo_capacity := 30
+var shield_duration := 3.0
+var overdrive_max_bonus := OVERDRIVE_MAX_BONUS
 
 ## Multipliers used by compute_score() for the different run achievements.
 const SCORE_PER_KMH := 15.0            # Maximum speed reached.
@@ -83,7 +78,9 @@ var cars_destroyed := 0
 var continues_used := 0
 
 
-func begin_run() -> void:
+## Starts a new run using a snapshot of the selected ship's
+## effective performance, including its purchased upgrades.
+func begin_run(effective_performance: Dictionary) -> void:
 	mode = Mode.RUNNING
 	distance_travelled = 0.0
 	world_speed = 0.0
@@ -91,19 +88,51 @@ func begin_run() -> void:
 	throttle = 1.0
 	lane = 1
 	overdrive_speed = 0.0
-	# Apply the starting bonuses from owned upgrades.
-	lives = START_LIVES + (
-		SaveManager.get_upgrade_level("hull") * UPGRADE_LIVES_PER_TIER
+
+	# Keep an independent snapshot of the ship's performance.
+	ship_performance = effective_performance.duplicate(true)
+
+	# Apply the ship's effective performance and resource limits.
+	ship_max_speed = float(ship_performance.get("max_speed", MAX_SPEED))
+	ship_acceleration = float(
+		ship_performance.get("acceleration", 1.0)
 	)
-	ammo = START_AMMO + (
-		SaveManager.get_upgrade_level("ammo_depot") * UPGRADE_AMMO_PER_TIER
+	ship_braking = float(
+		ship_performance.get("braking", 1.0)
 	)
+
+	# Keep the normal throttle range consistent between ships.
+	# A faster ship gains more speed per throttle unit.
+	speed_per_throttle = (
+		ship_max_speed - MIN_SPEED
+	) / MAX_THROTTLE
+
+	# Preserve the existing absolute overdrive ceiling.
+	overdrive_max_bonus = maxf(
+		0.0,
+		OVERDRIVE_MAX_SPEED - ship_max_speed
+	)
+	max_lives = int(ship_performance.get("max_lives", 6))
+	ammo_capacity = int(ship_performance.get("ammo_capacity", 30))
+	shield_duration = float(ship_performance.get("shield_duration", 3.0))
+
+	# Initialize starting resources without exceeding their limits.
+	lives = mini(
+		int(ship_performance.get("starting_lives", 3)),
+		max_lives
+	)
+	ammo = mini(
+		int(ship_performance.get("starting_ammo", 15)),
+		ammo_capacity
+	)
+
 	run_cash = 0
 	next_milestone = 500.0
 	speed_level = 0
 	fire_cooldown = 0.0
 	shake = 0.0
 	shield_until_msec = 0
+
 	max_speed_kmh = 0
 	pickups_spawned = 0
 	pickups_collected = 0

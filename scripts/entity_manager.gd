@@ -1171,38 +1171,35 @@ func update_ents(delta: float) -> void:
 					and absf(entity.z - host.player.position.z)
 					< 1.8 + host.world_speed * delta
 				):
-					host.pickups_collected += 1
+					host.session.pickups_collected += 1
+
 					match entity.type:
 						"coin":
-							host.run_cash += 10
+							host.session.run_cash += 10
 							SaveManager.data.cash += 10
 							AudioManager.play("coin")
 
 						"ammo":
-							host.ammo = mini(60, host.ammo + 15)
+							host.session.ammo = mini(
+								host.session.ammo_capacity,
+								host.session.ammo + 15
+							)
 							AudioManager.play("power")
 							toast_requested.emit(
-								"🔫 Mini-gun loaded — press SPACE to fire!"
+				                "🔫 Mini-gun loaded — press SPACE to fire!"
 							)
 
 						"life":
-							host.lives = mini(
-								RaceSession.MAX_LIVES,
-								host.lives + 1
+							host.session.lives = mini(
+								host.session.max_lives,
+								host.session.lives + 1
 							)
 							AudioManager.play("power")
 							toast_requested.emit("❤ +1 life")
 
 						"shield":
-							# Apply the current Quantum Recycler upgrade level when the shield is collected.
-							# This allows upgrades purchased during a run to affect later pickups.
-							var shield_sec: float = (
-								RaceSession.SHIELD_DURATION_SEC
-								+ float(
-									SaveManager.get_upgrade_level("recycler")
-								) * RaceSession.UPGRADE_SHIELD_SEC_PER_TIER
-							)
-							host.shield_until = (
+							var shield_sec: float = host.session.shield_duration
+							host.session.shield_until_msec = (
 								Time.get_ticks_msec()
 								+ int(shield_sec * 1000.0)
 							)

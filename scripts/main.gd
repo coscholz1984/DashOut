@@ -400,7 +400,13 @@ func _build_ui() -> void:
 	garage_ui.track_selected.connect(_on_track_skin)
 	garage_ui.model_selected.connect(_on_model_selected)
 	garage_ui.upgrade_selected.connect(_on_upgrade_selected)
+	garage_ui.effect_color_changed.connect(_on_garage_effect_color_changed)
 
+
+## Forwards garage effect customisation to the active player ship.
+func _on_garage_effect_color_changed(key: String, color: Color) -> void:
+	if is_instance_valid(player):
+		player.set_effect_color(key, color)
 
 func _on_garage_close_requested() -> void:
 	garage_ui.visible = false
@@ -462,6 +468,11 @@ func _spawn_player() -> void:
 func _toggle_garage() -> void:
 	if state == RaceSession.Mode.RUNNING:
 		AudioManager.stop_engine()
+
+	garage_ui.set_race_active(
+		state == RaceSession.Mode.RUNNING
+		or state == RaceSession.Mode.PAUSED
+	)
 
 	var opening := not garage_ui.visible
 	garage_ui.visible = opening
@@ -602,8 +613,15 @@ func _on_track_skin(skin: Dictionary) -> void:
 
 
 ## Equips the selected ship model, purchasing it if necessary.
+## Ship selection is only allowed between races.
 func _on_model_selected(model: Dictionary) -> void:
-	garage_ui.focused_item_id = model.id
+	if (
+		state == RaceSession.Mode.RUNNING
+		or state == RaceSession.Mode.PAUSED
+	):
+		return
+
+	garage_ui.focused_item_id = str(model.id)
 
 	if SaveManager.data.owned_models.has(model.id):
 		SaveManager.data.ship_model = model.id
@@ -615,9 +633,21 @@ func _on_model_selected(model: Dictionary) -> void:
 	garage_ui.refresh()
 
 
-## Attempts to purchase the selected upgrade.
-func _on_upgrade_selected(upgrade: Dictionary) -> void:
-	if SaveManager.buy_upgrade(str(upgrade.id)):
+## Attempts to purchase an upgrade for the specified ship.
+## Upgrades can only be purchased between races.
+func _on_upgrade_selected(
+	upgrade: Dictionary,
+	ship_id: String
+) -> void:
+	if (
+		state == RaceSession.Mode.RUNNING
+		or state == RaceSession.Mode.PAUSED
+	):
+		return
+
+	var upgrade_id := str(upgrade.id)
+
+	if SaveManager.buy_ship_upgrade(ship_id, upgrade_id):
 		AudioManager.play("buy")
 
 	garage_ui.refresh()
@@ -664,7 +694,13 @@ func _on_start(from_menu: bool = true) -> void:
 	# Record the previous run before resetting the session.
 	_record_run_score()
 
-	session.begin_run()
+	var ship_id := str(SaveManager.data.ship_model)
+	var effective_performance: Dictionary = (
+		SaveManager.get_effective_ship_performance(ship_id)
+	)
+	session.begin_run(effective_performance)
+	if is_instance_valid(race_hud):
+		race_hud.set_ship_performance(effective_performance)
 	run_score_recorded = false
 	# Clear any leftover shield countdown from the previous run.
 	race_hud.reset_shield_countdown()
@@ -960,10 +996,10 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_UP) or Input.is_key_pressed(KEY_W):
 		# Reduce acceleration near the normal speed cap.
 		var speed_fraction: float = (
-			world_speed / RaceSession.MAX_SPEED
+			world_speed / session.ship_max_speed
 		)
 		# Clamp the rate to zero so overdrive cannot produce negative acceleration.
-		var accel_rate: float = maxf(
+		var accel_rate: float = session.ship_acceleration * maxf(
 			0.0,
 			0.6 * (
 				1.0 - RaceSession.ACCEL_TAPER * speed_fraction
@@ -980,10 +1016,13 @@ func _process(delta: float) -> void:
 				_toast("⚡ OVERDRIVE — hold to push the record!")
 			overdrive_speed = minf(
 				overdrive_speed + RaceSession.OVERDRIVE_RATE * delta,
-				RaceSession.OVERDRIVE_MAX_BONUS
+				session.overdrive_max_bonus
 			)
 	elif Input.is_key_pressed(KEY_DOWN) or Input.is_key_pressed(KEY_S):
-		throttle = maxf(0.0, throttle - delta * 1.2)
+		throttle = maxf(
+			0.0,
+			throttle - delta * 1.2 * session.ship_braking
+		)
 		# Braking immediately removes the overdrive bonus.
 		_drop_overdrive()
 	else:
@@ -994,7 +1033,7 @@ func _process(delta: float) -> void:
 
 	var target := (
 		RaceSession.MIN_SPEED
-		+ throttle * RaceSession.SPEED_PER_THROTTLE
+		+ throttle * session.speed_per_throttle
 		+ overdrive_speed
 	)
 	world_speed += (target - world_speed) * minf(1.0, delta * 1.5)
@@ -1035,7 +1074,7 @@ func _process(delta: float) -> void:
 
 	# Increase speed-line intensity as the player approaches overdrive.
 	race_hud.set_speed_lines(
-		clampf((world_speed / RaceSession.MAX_SPEED - 0.8) / 0.2, 0.0, 1.0),
+		clampf((world_speed / session.ship_max_speed - 0.8) / 0.2, 0.0, 1.0),
 		player.fx_overdrive
 	)
 
@@ -1151,7 +1190,7 @@ func _drop_overdrive(velocity_fraction := 1.0) -> void:
 		world_speed,
 		(
 			RaceSession.MIN_SPEED
-			+ throttle * RaceSession.SPEED_PER_THROTTLE
+			+ throttle * session.speed_per_throttle
 		) * velocity_fraction
 	)
 

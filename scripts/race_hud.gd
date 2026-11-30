@@ -39,6 +39,11 @@ var od_label: Label
 
 ## One bar per MAX_LIVES slot; filled bars show the lives left.
 var life_bars: Array[ColorRect] = []
+var life_bars_container: HBoxContainer
+
+## Ship-specific limits for the current race.
+var max_lives := 6
+var max_speed := 110.0
 ## The rotating pickup models shown in the stat panels, plus the
 ## shield icon container (only visible while a shield is up).
 var shield_icon: Control
@@ -182,23 +187,42 @@ func _build_stat_panels() -> void:
 	# HULL
 	var hull_column := _stat_panel(row, "HULL")
 	var hull_row := _icon_row(hull_column)
-	var bars := HBoxContainer.new()
-	bars.alignment = BoxContainer.ALIGNMENT_CENTER
-	bars.add_theme_constant_override("separation", 2)
-	bars.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	hull_row.add_child(bars)
-	# One bar per life slot; filled bars represent remaining lives.
-	for life_index in range(RaceSession.MAX_LIVES):
-		var bar := ColorRect.new()
-		bar.custom_minimum_size = Vector2(4, 30)
-		bar.color = LIFE
-		bars.add_child(bar)
-		life_bars.append(bar)
+	life_bars_container = HBoxContainer.new()
+	life_bars_container.alignment = BoxContainer.ALIGNMENT_CENTER
+	life_bars_container.add_theme_constant_override("separation", 2)
+	life_bars_container.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	hull_row.add_child(life_bars_container)
+
+	_rebuild_life_bars()
 	shield_model = EntityManager.build_power_model("shield")
 	shield_icon = _item_viewport(shield_model, Vector2(36, 36), 0.0, 0.61)
 	shield_icon.visible = false
 	hull_row.add_child(shield_icon)
 
+## Creates one life indicator for each available life slot.
+func _rebuild_life_bars() -> void:
+	life_bars.clear()
+
+	if not is_instance_valid(life_bars_container):
+		return
+
+	for child in life_bars_container.get_children():
+		life_bars_container.remove_child(child)
+		child.queue_free()
+
+	for life_index in range(max_lives):
+		var bar := ColorRect.new()
+		bar.custom_minimum_size = Vector2(4, 30)
+		bar.color = LIFE
+		life_bars_container.add_child(bar)
+		life_bars.append(bar)
+
+## Applies the selected ship's effective performance to the HUD.
+func set_ship_performance(performance: Dictionary) -> void:
+	max_lives = int(performance.get("max_lives", 6))
+	max_speed = float(performance.get("max_speed", 110.0))
+
+	_rebuild_life_bars()
 
 ## Content row inside a stat panel: icon + value, horizontally
 ## centered.
@@ -425,7 +449,7 @@ func update_stats(
 	speed_num_label.text = str(speed)
 
 	# Normal speed bar, scaled against the regular maximum speed.
-	var cap_kmh := RaceSession.MAX_SPEED * 3.6
+	var cap_kmh := max_speed * 3.6
 	speed_fill.size.x = BAR_WIDTH * clampf(speed / cap_kmh, 0.0, 1.0)
 
 	# Display the overdrive bonus separately from normal speed.
