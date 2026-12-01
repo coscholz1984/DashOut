@@ -98,7 +98,8 @@ var help_btn: Button
 var help_panel: PanelContainer
 var help_back_btn: Button
 
-var debug_reset_btn: Button
+var reset_data_btn: Button
+var reset_confirmation_dialog: ConfirmationDialog
 
 var summary_panel: PanelContainer
 var summary_title_label: Label
@@ -256,14 +257,6 @@ func _build_ui() -> void:
 	quit_btn.pressed.connect(_on_quit_pressed)
 	menu_container.add_child(quit_btn)
 
-	# DEBUG: reset the whole save to initial conditions.
-	debug_reset_btn = Button.new()
-	debug_reset_btn.text = "RESET DATA"
-	debug_reset_btn.custom_minimum_size = Vector2(200, 0)
-	debug_reset_btn.visible = false
-	debug_reset_btn.pressed.connect(_on_debug_reset_pressed)
-	menu_container.add_child(debug_reset_btn)
-
 	# --------------------------------------------------------
 	# Options panel
 	# --------------------------------------------------------
@@ -418,6 +411,37 @@ func _build_ui() -> void:
 	debug_items_btn.custom_minimum_size = Vector2(260, 0)
 	debug_items_btn.pressed.connect(_on_debug_items_pressed)
 	options_container.add_child(debug_items_btn)
+
+	# --------------------------------------------------------
+	# Reset game data — destructive action, kept separate.
+	# --------------------------------------------------------
+
+	reset_data_btn = Button.new()
+	reset_data_btn.text = "RESET GAME DATA"
+	reset_data_btn.custom_minimum_size = Vector2(260, 0)
+	reset_data_btn.pressed.connect(_on_reset_data_pressed)
+	options_container.add_child(reset_data_btn)
+
+	var reset_separator := HSeparator.new()
+	options_container.add_child(reset_separator)
+
+	# --------------------------------------------------------
+	# Reset-data confirmation dialog.
+	# --------------------------------------------------------
+
+	reset_confirmation_dialog = ConfirmationDialog.new()
+	reset_confirmation_dialog.title = "RESET GAME DATA?"
+	reset_confirmation_dialog.dialog_text = (
+	    "Are you sure you want to reset the game data?\n"
+		+ "All progress will be lost."
+	)
+
+	reset_confirmation_dialog.get_ok_button().text = "YES"
+	reset_confirmation_dialog.get_cancel_button().text = "NO"
+
+	reset_confirmation_dialog.confirmed.connect(_on_reset_confirmed)
+
+	menu_layer.add_child(reset_confirmation_dialog)
 
 	# --------------------------------------------------------
 	# Back button
@@ -806,7 +830,7 @@ func show_menu(is_paused: bool) -> void:
 
 		menu_resume_btn.visible = true
 		quit_race_btn.visible = true
-		debug_reset_btn.visible = false
+		reset_data_btn.visible = false
 
 		menu_start_btn.visible = true
 		menu_start_btn.text = "RESTART RACE"
@@ -827,7 +851,7 @@ func show_menu(is_paused: bool) -> void:
 
 		menu_resume_btn.visible = false
 		quit_race_btn.visible = false
-		debug_reset_btn.visible = true
+		reset_data_btn.visible = true
 
 		menu_start_btn.visible = true
 		menu_start_btn.text = "START RACE"
@@ -1027,7 +1051,13 @@ func _on_quit_race_pressed() -> void:
 	quit_race_requested.emit()
 
 
-func _on_debug_reset_pressed() -> void:
+## Opens the confirmation dialog before resetting game data.
+func _on_reset_data_pressed() -> void:
+	reset_confirmation_dialog.popup_centered()
+
+
+## Emits the reset request only after explicit confirmation.
+func _on_reset_confirmed() -> void:
 	reset_requested.emit()
 
 
