@@ -22,6 +22,7 @@ A futuristic endless racer built with **Godot 4.7.2**. Collect power-ups, upgrad
      cd dashout
      ```
    - …or download the ZIP via the green **Code → Download ZIP** button and extract it.
+   - In the subfolder ./fonts replace the dummy with the actual ttf font file from [noto-emoji](https://github.com/googlefonts/noto-emoji/tree/main)
 
 2. **Open it in Godot**
    - Launch Godot 4.7.2.
