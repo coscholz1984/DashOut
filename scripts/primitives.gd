@@ -37,8 +37,8 @@ static func glow_mat(color: Color, metal := 0.0, rough := 1.0,
 	var m := mat(color, metal, rough, emiss, ei, opacity)
 	if rim_color.a > 0.0:
 		m.rim_enabled = true
-		m.rim_color = rim_color
 		m.rim = rim_energy
+		m.rim_tint = 1.0
 	return m
 
 static func box(size: Vector3, m: Material, pos: Vector3, parent: Node,

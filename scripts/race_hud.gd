@@ -269,8 +269,7 @@ func _item_viewport(
 	var camera := Camera3D.new()
 	camera.fov = 30
 	camera.position = Vector3(0.0, 0.0, 2.2)
-	camera.look_at(Vector3(0.0, 0.0, 0.0), Vector3.UP)
-	camera.make_current()
+	camera.current = true
 	viewport.add_child(camera)
 
 	var key_light := DirectionalLight3D.new()
