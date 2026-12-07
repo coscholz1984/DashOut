@@ -109,7 +109,7 @@ Third-party assets used (all **CC0** unless noted):
 | shield | [opengameart.org](https://opengameart.org/content/kite-shield-1) | Lucian Pavel, CC0 |
 | player_slim (FEISAR ship) | [cgtrader.com](https://www.cgtrader.com/free-3d-models/vehicle/sci-fi-vehicle/feisar-ship) | vertexus, Royalty Free License (no AI) |
 | Textures | [ambientcg.com](https://ambientcg.com/) | CC0 |
-| Font | [github.com] (https://github.com/googlefonts/noto-emoji/tree/main) | wmedrano, Open Font License 1.1 |
+| Font | [github.com](https://github.com/googlefonts/noto-emoji/tree/main) | wmedrano, Open Font License 1.1 |
 
 > ⚠️ Note: the *player_slim* models is **not** CC0. If you redistribute this project, check those two licenses (the CGTrader Royalty Free License in particular restricts redistribution of the raw asset) or replace them.
 
