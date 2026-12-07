@@ -40,16 +40,23 @@ signal start_requested
 signal resume_requested
 signal garage_requested
 signal menu_requested
-signal fullscreen_requested
+
 signal full_shadows_requested
 signal engine_hum_requested
-signal debug_items_requested
-signal resolution_selected(resolution: String)
+
 signal quit_requested
 signal quit_race_requested
 signal reset_requested
 signal summary_menu_requested
 signal summary_play_again_requested
+
+signal resolution_selected(resolution: String)
+signal window_mode_selected(mode: String)
+signal vsync_selected(enabled: bool)
+signal fps_limit_selected(limit: int)
+
+signal display_preview_confirmed
+signal display_preview_cancelled
 
 
 # ------------------------------------------------------------
@@ -70,10 +77,10 @@ var game_over_label: Label
 var menu_start_btn: Button
 var menu_resume_btn: Button
 var menu_garage_btn: Button
-var fs_btn: Button
+
 var full_shadows_btn: Button
 var engine_hum_btn: Button
-var debug_items_btn: Button
+
 var options_btn: Button
 var quit_race_btn: Button
 
@@ -84,8 +91,12 @@ var sfx_slider: HSlider
 
 var music_value_label: Label
 var sfx_value_label: Label
-
 var resolution_select: OptionButton
+var window_mode_select: OptionButton
+var vsync_toggle: CheckButton
+var fps_limit_select: OptionButton
+
+var display_preview_dialog: ConfirmationDialog
 var options_back_btn: Button
 
 var name_edit: LineEdit
@@ -267,7 +278,7 @@ func _build_ui() -> void:
 	)
 	options_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	options_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	options_panel.custom_minimum_size = Vector2(PANEL_WIDTH, 0)
+	options_panel.custom_minimum_size = Vector2(760, 0)
 
 	options_panel.add_theme_stylebox_override(
 		"panel",
@@ -284,23 +295,62 @@ func _build_ui() -> void:
 	)
 	options_panel.add_child(options_container)
 
-	# Options title
+	# Options title.
 	var options_title := _neon_title("OPTIONS", 28)
 	options_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	options_container.add_child(options_title)
 
 	# --------------------------------------------------------
-	# Music volume
+	# Two-column options layout.
 	# --------------------------------------------------------
+
+	var options_columns := HBoxContainer.new()
+	options_columns.add_theme_constant_override(
+		"separation",
+		40
+	)
+	options_container.add_child(options_columns)
+
+	var left_column := VBoxContainer.new()
+	left_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left_column.add_theme_constant_override("separation", 10)
+	options_columns.add_child(left_column)
+
+	var right_column := VBoxContainer.new()
+	right_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right_column.add_theme_constant_override("separation", 10)
+	options_columns.add_child(right_column)
+
+	# --------------------------------------------------------
+	# LEFT COLUMN: PLAYER
+	# --------------------------------------------------------
+
+	left_column.add_child(_neon_title("PLAYER", 18))
+
+	var name_label := _label("PLAYER NAME", 16)
+	left_column.add_child(name_label)
+
+	name_edit = LineEdit.new()
+	name_edit.text = str(SaveManager.data.player_name)
+	name_edit.max_length = 12
+	name_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_edit.text_changed.connect(_on_name_changed)
+	left_column.add_child(name_edit)
+
+	# --------------------------------------------------------
+	# LEFT COLUMN: AUDIO
+	# --------------------------------------------------------
+
+	left_column.add_child(_neon_title("AUDIO", 18))
 
 	music_value_label = _label(
 		"MUSIC VOLUME: 100%",
 		16
 	)
-	options_container.add_child(music_value_label)
+	left_column.add_child(music_value_label)
 
 	music_slider = HSlider.new()
-	music_slider.custom_minimum_size = Vector2(260, 24)
+	music_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	music_slider.min_value = 0
 	music_slider.max_value = 100
 	music_slider.step = 1
@@ -308,20 +358,16 @@ func _build_ui() -> void:
 	music_slider.value_changed.connect(
 		_on_music_volume_changed
 	)
-	options_container.add_child(music_slider)
-
-	# --------------------------------------------------------
-	# SFX volume
-	# --------------------------------------------------------
+	left_column.add_child(music_slider)
 
 	sfx_value_label = _label(
 		"SFX VOLUME: 100%",
 		16
 	)
-	options_container.add_child(sfx_value_label)
+	left_column.add_child(sfx_value_label)
 
 	sfx_slider = HSlider.new()
-	sfx_slider.custom_minimum_size = Vector2(260, 24)
+	sfx_slider.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	sfx_slider.min_value = 0
 	sfx_slider.max_value = 100
 	sfx_slider.step = 1
@@ -329,31 +375,39 @@ func _build_ui() -> void:
 	sfx_slider.value_changed.connect(
 		_on_sfx_volume_changed
 	)
-	options_container.add_child(sfx_slider)
+	left_column.add_child(sfx_slider)
+
+	engine_hum_btn = Button.new()
+	engine_hum_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	engine_hum_btn.pressed.connect(_on_engine_hum_pressed)
+	left_column.add_child(engine_hum_btn)
 
 	# --------------------------------------------------------
-	# Player name (used for the high score list)
+	# LEFT COLUMN: GRAPHICS
 	# --------------------------------------------------------
 
-	var name_label := _label("PLAYER NAME", 16)
-	options_container.add_child(name_label)
+	left_column.add_child(_neon_title("GRAPHICS", 18))
 
-	name_edit = LineEdit.new()
-	name_edit.text = str(SaveManager.data.player_name)
-	name_edit.max_length = 12
-	name_edit.custom_minimum_size = Vector2(260, 0)
-	name_edit.text_changed.connect(_on_name_changed)
-	options_container.add_child(name_edit)
+	# The world sun always casts shadows for buildings and scenery.
+	# Full shadows additionally enables real shadows for ships and
+	# pickups, replacing their blob-shadow fallback.
+	full_shadows_btn = Button.new()
+	full_shadows_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	full_shadows_btn.pressed.connect(_on_full_shadows_pressed)
+	left_column.add_child(full_shadows_btn)
 
 	# --------------------------------------------------------
-	# Resolution
+	# RIGHT COLUMN: DISPLAY
 	# --------------------------------------------------------
 
+	right_column.add_child(_neon_title("DISPLAY", 18))
+
+	# Resolution.
 	var resolution_label := _label("RESOLUTION", 16)
-	options_container.add_child(resolution_label)
+	right_column.add_child(resolution_label)
 
 	resolution_select = OptionButton.new()
-	resolution_select.custom_minimum_size = Vector2(260, 0)
+	resolution_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 
 	var resolutions := [
 		"940x580",
@@ -368,63 +422,138 @@ func _build_ui() -> void:
 	for i in resolutions.size():
 		resolution_select.add_item(resolutions[i])
 
-		if resolutions[i] == SaveManager.data.resolution:
+		if resolutions[i] == str(SaveManager.data.resolution):
 			selected_resolution = i
 
 	resolution_select.select(selected_resolution)
-
 	resolution_select.item_selected.connect(
 		_on_resolution_selected
 	)
+	right_column.add_child(resolution_select)
 
-	options_container.add_child(resolution_select)
+	# Window mode.
+	var window_mode_label := _label("WINDOW MODE", 16)
+	right_column.add_child(window_mode_label)
+
+	window_mode_select = OptionButton.new()
+	window_mode_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	window_mode_select.add_item("Windowed")
+	window_mode_select.set_item_metadata(0, "windowed")
+
+	window_mode_select.add_item("Borderless Fullscreen")
+	window_mode_select.set_item_metadata(
+		1,
+		"borderless_fullscreen"
+	)
+
+	var selected_window_mode := 0
+
+	if str(SaveManager.data.window_mode) == "borderless_fullscreen":
+		selected_window_mode = 1
+
+	window_mode_select.select(selected_window_mode)
+	window_mode_select.item_selected.connect(
+		_on_window_mode_selected
+	)
+	right_column.add_child(window_mode_select)
+
+	# VSync.
+	vsync_toggle = CheckButton.new()
+	vsync_toggle.text = "VSync"
+	vsync_toggle.button_pressed = bool(SaveManager.data.vsync)
+	vsync_toggle.toggled.connect(_on_vsync_toggled)
+	right_column.add_child(vsync_toggle)
+
+	# FPS limit.
+	var fps_label := _label("FPS LIMIT", 16)
+	right_column.add_child(fps_label)
+
+	fps_limit_select = OptionButton.new()
+	fps_limit_select.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+
+	var fps_options := [
+		{"label": "Unlimited", "value": 0},
+		{"label": "30 FPS", "value": 30},
+		{"label": "60 FPS", "value": 60},
+		{"label": "120 FPS", "value": 120},
+		{"label": "144 FPS", "value": 144},
+		{"label": "240 FPS", "value": 240}
+	]
+
+	var selected_fps_index := 2
+
+	for i in fps_options.size():
+		var option: Dictionary = fps_options[i]
+
+		fps_limit_select.add_item(str(option.label))
+		fps_limit_select.set_item_metadata(
+			i,
+			int(option.value)
+		)
+
+		if int(option.value) == int(SaveManager.data.fps_limit):
+			selected_fps_index = i
+
+	fps_limit_select.select(selected_fps_index)
+	fps_limit_select.item_selected.connect(
+		_on_fps_limit_selected
+	)
+	right_column.add_child(fps_limit_select)
 
 	# --------------------------------------------------------
-	# Fullscreen
+	# RIGHT COLUMN: DATA
 	# --------------------------------------------------------
 
-	fs_btn = Button.new()
-	fs_btn.custom_minimum_size = Vector2(260, 0)
-	fs_btn.pressed.connect(_on_fullscreen_pressed)
-	options_container.add_child(fs_btn)
-
-	# --------------------------------------------------------
-	# Shadow settings
-	# --------------------------------------------------------
-
-	# The world sun always casts shadows for buildings and scenery.
-	# Full shadows additionally enables real shadows for ships and
-	# pickups, replacing their blob-shadow fallback.
-	full_shadows_btn = Button.new()
-	full_shadows_btn.custom_minimum_size = Vector2(260, 0)
-	full_shadows_btn.pressed.connect(_on_full_shadows_pressed)
-	options_container.add_child(full_shadows_btn)
-
-	# Allow the player to toggle the background engine hum.
-	engine_hum_btn = Button.new()
-	engine_hum_btn.custom_minimum_size = Vector2(260, 0)
-	engine_hum_btn.pressed.connect(_on_engine_hum_pressed)
-	options_container.add_child(engine_hum_btn)
-
-	# Toggle debug pickup placement for testing pickup models.
-	debug_items_btn = Button.new()
-	debug_items_btn.custom_minimum_size = Vector2(260, 0)
-	debug_items_btn.pressed.connect(_on_debug_items_pressed)
-	options_container.add_child(debug_items_btn)
-
-	# --------------------------------------------------------
-	# Reset game data — destructive action, kept separate.
-	# --------------------------------------------------------
+	right_column.add_child(_neon_title("DATA", 18))
 
 	reset_data_btn = Button.new()
 	reset_data_btn.text = "RESET GAME DATA"
-	reset_data_btn.custom_minimum_size = Vector2(260, 0)
+	reset_data_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reset_data_btn.pressed.connect(_on_reset_data_pressed)
-	options_container.add_child(reset_data_btn)
+	right_column.add_child(reset_data_btn)
 
-	var reset_separator := HSeparator.new()
-	options_container.add_child(reset_separator)
+	# --------------------------------------------------------
+	# Back button, below both columns.
+	# --------------------------------------------------------
 
+	var options_separator := HSeparator.new()
+	options_container.add_child(options_separator)
+
+	options_back_btn = Button.new()
+	options_back_btn.text = "BACK"
+	options_back_btn.custom_minimum_size = Vector2(PANEL_WIDTH, 0)
+	options_back_btn.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	options_back_btn.pressed.connect(_close_options)
+	options_container.add_child(options_back_btn)
+
+	# --------------------------------------------------------
+	# Display-settings confirmation dialog.
+	# --------------------------------------------------------
+
+	display_preview_dialog = ConfirmationDialog.new()
+	display_preview_dialog.title = "KEEP THESE DISPLAY SETTINGS?"
+	display_preview_dialog.dialog_text = (
+		"Reverting in 10 seconds..."
+	)
+
+	display_preview_dialog.get_ok_button().text = "KEEP SETTINGS"
+	display_preview_dialog.get_cancel_button().text = "REVERT"
+
+	display_preview_dialog.confirmed.connect(
+		_on_display_preview_confirmed
+	)
+
+	display_preview_dialog.get_cancel_button().pressed.connect(
+		_on_display_preview_cancelled
+	)
+
+	display_preview_dialog.close_requested.connect(
+		_on_display_preview_cancelled
+	)
+
+	menu_layer.add_child(display_preview_dialog)
+	
 	# --------------------------------------------------------
 	# Reset-data confirmation dialog.
 	# --------------------------------------------------------
@@ -442,16 +571,6 @@ func _build_ui() -> void:
 	reset_confirmation_dialog.confirmed.connect(_on_reset_confirmed)
 
 	menu_layer.add_child(reset_confirmation_dialog)
-
-	# --------------------------------------------------------
-	# Back button
-	# --------------------------------------------------------
-
-	options_back_btn = Button.new()
-	options_back_btn.text = "BACK"
-	options_back_btn.custom_minimum_size = Vector2(200, 0)
-	options_back_btn.pressed.connect(_close_options)
-	options_container.add_child(options_back_btn)
 
 	# Apply saved audio settings.
 	AudioManager.set_music_volume(
@@ -589,7 +708,7 @@ Buy every upgrade, then see how far you can break the speed record!"""
 
 	help_back_btn = Button.new()
 	help_back_btn.text = "BACK"
-	help_back_btn.custom_minimum_size = Vector2(200, 0)
+	help_back_btn.custom_minimum_size = Vector2(PANEL_WIDTH, 0)
 	help_back_btn.pressed.connect(_close_help)
 	help_container.add_child(help_back_btn)
 
@@ -701,17 +820,10 @@ Buy every upgrade, then see how far you can break the speed record!"""
 	summary_menu_btn.pressed.connect(_on_summary_menu_pressed)
 	summary_buttons.add_child(summary_menu_btn)
 
-	# Initial fullscreen label.
-	set_fullscreen(
-		DisplayServer.window_get_mode()
-		== DisplayServer.WINDOW_MODE_FULLSCREEN
-	)
 	# Initial shadow-mode label.
 	set_full_shadows(SaveManager.data.full_shadows)
 	# Initial engine-hum label.
 	set_engine_hum(SaveManager.data.engine_hum)
-	# Initial debug-items label.
-	set_debug_items(SaveManager.data.debug_items)
 
 	# Apply shared font and interaction colours to every button
 	# in the menu tree, including buttons in nested panels.
@@ -858,7 +970,6 @@ func show_menu(is_paused: bool) -> void:
 
 		menu_start_btn.grab_focus()
 
-	_sync_fullscreen_label()
 
 
 func show_game_over(
@@ -887,12 +998,6 @@ func hide_all() -> void:
 	go_layer.visible = false
 
 
-func set_fullscreen(enabled: bool) -> void:
-	fs_btn.text = "FULLSCREEN: %s" % (
-		"ON" if enabled else "OFF"
-	)
-
-
 func set_full_shadows(enabled: bool) -> void:
 	full_shadows_btn.text = "FULL SHADOWS: %s" % (
 		"ON" if enabled else "OFF"
@@ -901,12 +1006,6 @@ func set_full_shadows(enabled: bool) -> void:
 
 func set_engine_hum(enabled: bool) -> void:
 	engine_hum_btn.text = "ENGINE HUM: %s" % (
-		"ON" if enabled else "OFF"
-	)
-
-
-func set_debug_items(enabled: bool) -> void:
-	debug_items_btn.text = "DEBUG ITEMS: %s" % (
 		"ON" if enabled else "OFF"
 	)
 
@@ -1011,6 +1110,33 @@ func focus_garage_button() -> void:
 		menu_garage_btn.grab_focus()
 
 
+## Opens the confirmation dialog for a temporary display change.
+func show_display_preview(seconds: int) -> void:
+	_update_display_preview_countdown(seconds)
+	display_preview_dialog.reset_size()
+	display_preview_dialog.popup_centered()
+
+
+## Updates the countdown message in the display confirmation dialog.
+func update_display_preview_countdown(seconds_remaining: int) -> void:
+	if not is_instance_valid(display_preview_dialog):
+		return
+
+	_update_display_preview_countdown(seconds_remaining)
+
+
+func _update_display_preview_countdown(seconds_remaining: int) -> void:
+	display_preview_dialog.dialog_text = (
+		"Reverting in %d seconds..." % seconds_remaining
+	)
+
+
+## Closes the dialog after the preview has been confirmed or reverted.
+func close_display_preview() -> void:
+	if is_instance_valid(display_preview_dialog):
+		display_preview_dialog.hide()
+
+
 # ------------------------------------------------------------
 # Main menu button callbacks
 # ------------------------------------------------------------
@@ -1027,20 +1153,12 @@ func _on_garage_pressed() -> void:
 	garage_requested.emit()
 
 
-func _on_fullscreen_pressed() -> void:
-	fullscreen_requested.emit()
-
-
 func _on_full_shadows_pressed() -> void:
 	full_shadows_requested.emit()
 
 
 func _on_engine_hum_pressed() -> void:
 	engine_hum_requested.emit()
-
-
-func _on_debug_items_pressed() -> void:
-	debug_items_requested.emit()
 
 
 func _on_quit_pressed() -> void:
@@ -1138,10 +1256,6 @@ func _open_options() -> void:
 	main_menu_panel.visible = false
 	options_panel.visible = true
 
-	# The label must reflect the current mode, even if fullscreen
-	# was toggled while the options panel was closed (e.g. via F11).
-	_sync_fullscreen_label()
-
 	options_back_btn.grab_focus()
 
 
@@ -1195,29 +1309,47 @@ func refresh_options() -> void:
 
 	# Resolution dropdown.
 	if is_instance_valid(resolution_select):
-		var resolutions := [
-			"940x580",
-			"1280x720",
-			"1600x900",
-			"1920x1080",
-			"2560x1440"
-		]
-		for i in resolutions.size():
-			if resolutions[i] == str(SaveManager.data.resolution):
+		for i in resolution_select.item_count:
+			if resolution_select.get_item_text(i) == str(
+				SaveManager.data.resolution
+			):
 				resolution_select.select(i)
 				break
 
-	# Fullscreen button label.
-	_sync_fullscreen_label()
+	# Window mode dropdown.
+	if is_instance_valid(window_mode_select):
+		var selected_mode := (
+			"borderless_fullscreen"
+			if str(SaveManager.data.window_mode)
+				== "borderless_fullscreen"
+			else "windowed"
+		)
+
+		for i in window_mode_select.item_count:
+			if str(window_mode_select.get_item_metadata(i)) == selected_mode:
+				window_mode_select.select(i)
+				break
+
+	# VSync toggle.
+	if is_instance_valid(vsync_toggle):
+		vsync_toggle.set_pressed_no_signal(
+			bool(SaveManager.data.vsync)
+		)
+
+	# FPS limit dropdown.
+	if is_instance_valid(fps_limit_select):
+		for i in fps_limit_select.item_count:
+			if int(fps_limit_select.get_item_metadata(i)) == int(
+				SaveManager.data.fps_limit
+			):
+				fps_limit_select.select(i)
+				break
 
 	# Shadow-mode button label.
 	set_full_shadows(SaveManager.data.full_shadows)
 
 	# Engine-hum button label.
 	set_engine_hum(SaveManager.data.engine_hum)
-
-	# Debug-items button label.
-	set_debug_items(SaveManager.data.debug_items)
 
 
 func _on_music_volume_changed(value: float) -> void:
@@ -1243,18 +1375,32 @@ func _on_sfx_volume_changed(value: float) -> void:
 
 
 func _on_resolution_selected(index: int) -> void:
-	# Delegate window changes to main.gd through the selection signal.
-	resolution_selected.emit(resolution_select.get_item_text(index))
-
-
-# ------------------------------------------------------------
-# Fullscreen label
-# ------------------------------------------------------------
-
-func _sync_fullscreen_label() -> void:
-	var fullscreen := (
-		DisplayServer.window_get_mode()
-		== DisplayServer.WINDOW_MODE_FULLSCREEN
+	resolution_selected.emit(
+		resolution_select.get_item_text(index)
 	)
 
-	set_fullscreen(fullscreen)
+
+func _on_window_mode_selected(index: int) -> void:
+	var mode: String = str(
+		window_mode_select.get_item_metadata(index)
+	)
+	window_mode_selected.emit(mode)
+
+
+func _on_vsync_toggled(enabled: bool) -> void:
+	vsync_selected.emit(enabled)
+
+
+func _on_fps_limit_selected(index: int) -> void:
+	var limit: int = int(
+		fps_limit_select.get_item_metadata(index)
+	)
+	fps_limit_selected.emit(limit)
+
+
+func _on_display_preview_confirmed() -> void:
+	display_preview_confirmed.emit()
+
+
+func _on_display_preview_cancelled() -> void:
+	display_preview_cancelled.emit()

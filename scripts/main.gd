@@ -272,6 +272,18 @@ func _ready() -> void:
 	display_manager = DisplayManager.new()
 	add_child(display_manager)
 
+	# DisplayManager events forwarded to the confirmation dialog.
+	display_manager.display_preview_started.connect(
+		menu_ui.show_display_preview
+	)
+	display_manager.display_preview_countdown.connect(
+		menu_ui.update_display_preview_countdown
+	)
+	display_manager.display_preview_finished.connect(
+		_on_display_preview_finished
+	)
+
+
 
 ## Creates the visual elements of the race world.
 func _build_world() -> void:
@@ -379,11 +391,24 @@ func _build_ui() -> void:
 	menu_ui.resume_requested.connect(_resume_run)
 	menu_ui.garage_requested.connect(_toggle_garage)
 	menu_ui.menu_requested.connect(_show_run_summary)
-	menu_ui.fullscreen_requested.connect(_toggle_fullscreen)
+	
+	# Display settings.
+	menu_ui.resolution_selected.connect(_on_resolution_selected)
+	menu_ui.window_mode_selected.connect(_on_window_mode_selected)
+	menu_ui.vsync_selected.connect(_on_vsync_selected)
+	menu_ui.fps_limit_selected.connect(_on_fps_limit_selected)
+
+	# Display preview confirmation.
+	menu_ui.display_preview_confirmed.connect(
+		_on_display_preview_confirmed
+	)
+	menu_ui.display_preview_cancelled.connect(
+		_on_display_preview_cancelled
+	)
+	
 	menu_ui.full_shadows_requested.connect(_toggle_full_shadows)
 	menu_ui.engine_hum_requested.connect(_toggle_engine_hum)
-	menu_ui.debug_items_requested.connect(_toggle_debug_items)
-	menu_ui.resolution_selected.connect(_on_resolution_selected)
+	
 	menu_ui.quit_requested.connect(_on_quit)
 	menu_ui.quit_race_requested.connect(_show_run_summary)
 	menu_ui.reset_requested.connect(_on_debug_reset)
@@ -514,16 +539,6 @@ func _toggle_engine_hum() -> void:
 		AudioManager.start_engine()
 
 
-## Toggles the fixed pickup-spawning pattern used for debugging.
-func _toggle_debug_items() -> void:
-	SaveManager.data.debug_items = not SaveManager.data.debug_items
-	SaveManager.persist()
-
-	if is_instance_valid(entity_manager):
-		entity_manager.debug_items = SaveManager.data.debug_items
-	menu_ui.set_debug_items(SaveManager.data.debug_items)
-
-
 ## Applies the selected shadow mode to the player and active entities.
 ## Newly spawned entities configure their shadows when created.
 func _apply_shadow_mode() -> void:
@@ -544,8 +559,46 @@ func _apply_shadow_mode() -> void:
 		menu_ui.set_full_shadows(full)
 
 
+## Temporarily applies a selected resolution for confirmation.
 func _on_resolution_selected(resolution: String) -> void:
-	display_manager.apply_resolution(resolution)
+	display_manager.preview_display_settings(
+		resolution,
+		str(SaveManager.data.window_mode)
+	)
+
+
+## Temporarily applies a selected window mode for confirmation.
+func _on_window_mode_selected(mode: String) -> void:
+	display_manager.preview_display_settings(
+		str(SaveManager.data.resolution),
+		mode
+	)
+
+
+## Applies the selected VSync setting immediately.
+func _on_vsync_selected(enabled: bool) -> void:
+	display_manager.set_vsync_enabled(enabled)
+
+
+## Applies the selected FPS limit immediately.
+func _on_fps_limit_selected(limit: int) -> void:
+	display_manager.set_fps_limit(limit)
+
+
+## Keeps the temporary display settings.
+func _on_display_preview_confirmed() -> void:
+	display_manager.confirm_display_preview()
+
+
+## Reverts the temporary display settings.
+func _on_display_preview_cancelled() -> void:
+	display_manager.cancel_display_preview()
+
+
+## Closes the confirmation dialog when the preview finishes.
+func _on_display_preview_finished(_kept: bool) -> void:
+	menu_ui.close_display_preview()
+	menu_ui.refresh_options()
 
 
 # Persist/save settings before closing the game.
@@ -560,7 +613,11 @@ func _on_debug_reset() -> void:
 		return
 
 	SaveManager.reset_all()
-
+	
+	# Restore the default resolution and window mode.
+	if is_instance_valid(display_manager):
+		display_manager.apply_saved_display_settings()
+	
 	# Audio state back to defaults (mute off, default volumes;
 	# refresh_options re-applies the volume sliders).
 	AudioManager.set_muted(SaveManager.data.muted)
@@ -569,10 +626,6 @@ func _on_debug_reset() -> void:
 	# Debug item placement back to default (off).
 	if is_instance_valid(entity_manager):
 		entity_manager.debug_items = SaveManager.data.debug_items
-
-	# Window back to the default mode/size.
-	if is_instance_valid(display_manager):
-		display_manager.set_fullscreen(SaveManager.data.fullscreen)
 
 	# Options widgets (name, sliders, resolution, fullscreen label).
 	menu_ui.refresh_options()
@@ -764,10 +817,6 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		if state == RaceSession.Mode.SUMMARY:
 			_on_menu()
 			return
-
-	if keycode == KEY_F:
-		_toggle_fullscreen()
-		return
 
 	if state != RaceSession.Mode.RUNNING:
 		return

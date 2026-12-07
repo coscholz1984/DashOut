@@ -290,13 +290,15 @@ static func default_data() -> Dictionary:
 		"effect_overdrive": "a855f7",
 		"ship_model": "spectre",
 		"owned_models": ["spectre"],
-		"fullscreen": false,
+		"window_mode": "windowed",
+		"resolution": "1280x720",
+		"vsync": true,
+		"fps_limit": 60,
 		"full_shadows": false,
 		"engine_hum": true,
 		"debug_items": false,
 		"music_volume": 100,
 		"sfx_volume": 100,
-		"resolution": "1280x720",
 		"ship_upgrades": ship_upgrades
 	}
 
