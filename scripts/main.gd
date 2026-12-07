@@ -80,6 +80,9 @@ var space_held := false
 var space_hold_time := 0.0
 
 func _debug_performance_monitor(delta: float) -> void:
+	if not OS.is_debug_build():
+		return
+
 	_debug_performance_timer += delta
 
 	if _debug_performance_timer < 10.0:
