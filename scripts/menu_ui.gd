@@ -671,6 +671,10 @@ func _build_ui() -> void:
 		col.add_theme_color_override(
 			"default_color", Color(0.85, 0.95, 1.0)
 		)
+		col.add_theme_font_override(
+			"normal_font",
+			UIFonts.with_emoji_fallback()
+		)
 		col.text = bb
 		return col
 

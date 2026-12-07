@@ -647,10 +647,10 @@ func _neon_panel() -> StyleBoxFlat:
 	style.content_margin_bottom = 8
 	return style
 
-## Creates a FontVariation with the specified italic-style shear.
 func _make_font(shear: float) -> FontVariation:
-	var font := FontVariation.new()
-	font.base_font = ThemeDB.fallback_font
+	var font := UIFonts.with_emoji_fallback(
+		ThemeDB.fallback_font
+	)
 	font.variation_transform = Transform2D(
 		Vector2(1.0, shear),
 		Vector2(0.0, 1.0),
