@@ -72,6 +72,9 @@ var options_panel: PanelContainer
 var menu_title: Label
 ## Lit front layer of the two-layer title, carrying the sweep shader.
 var menu_title_front: Label
+## Image logo displayed on the main menu instead of the text title.
+var menu_logo: TextureRect
+
 var game_over_label: Label
 
 var menu_start_btn: Button
@@ -140,7 +143,7 @@ func _build_ui() -> void:
 	add_child(menu_layer)
 
 	# Create shared font variations from the default font.
-	_title_font = _make_variation(0.4, 0.0)
+	_title_font = _make_variation(0.7, 0.18)
 	_button_font = _make_variation(0.0, 0.22)
 
 	# --------------------------------------------------------
@@ -194,9 +197,9 @@ func _build_ui() -> void:
 		"font_color", Color(0.0, 0.0, 0.0)
 	)
 	menu_title_front.add_theme_color_override(
-		"font_outline_color", Color("22d3ee")
+		"font_outline_color", Color(0.78, 0.85, 0.90)
 	)
-	menu_title_front.add_theme_constant_override("outline_size", 6)
+	menu_title_front.add_theme_constant_override("outline_size", 4)
 	menu_title_front.add_theme_color_override(
 		"font_shadow_color", Color("22d3ee")
 	)
@@ -204,11 +207,32 @@ func _build_ui() -> void:
 	menu_title_front.add_theme_constant_override("shadow_offset_y", 2)
 	
 	menu_title.add_child(menu_title_front)
+	menu_title_front.set_anchors_and_offsets_preset(
+		Control.PRESET_FULL_RECT
+	)
 
-	# Apply the shader after the Control layout has been calculated.
-	_apply_title_material_deferred()
-	
+	# Keep the existing two-layer text title for pause-screen messages.
 	menu_container.add_child(menu_title)
+
+	# Main-menu logo. Kept separate from the text title used
+	# by the pause menu.
+	menu_logo = TextureRect.new()
+	menu_logo.texture = preload("res://sprites/DashOut_Logo.png")
+	menu_logo.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	menu_logo.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	menu_logo.custom_minimum_size = Vector2(500, 80)
+	menu_logo.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	menu_logo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var logo_material := ShaderMaterial.new()
+	logo_material.shader = preload("res://shaders/menu_logo.gdshader")
+	menu_logo.material = logo_material
+	menu_container.add_child(menu_logo)
+	
+	menu_title.visible = false
+	menu_container.add_child(menu_title)
+
+	# Apply the existing shader to the text title only.
+	_apply_title_material_deferred()
 
 	# Resume
 	menu_resume_btn = Button.new()
@@ -933,12 +957,15 @@ func show_menu(is_paused: bool) -> void:
 	help_panel.visible = false
 	summary_panel.visible = false
 
+	# The logo belongs to the main menu; text titles belong
+	# to the pause menu.
+	menu_logo.visible = not is_paused
+	menu_title.visible = is_paused
+
 	if is_paused:
 		menu_title.text = "RACE PAUSED"
 		menu_title_front.text = menu_title.text
-		menu_title_front.position = Vector2(-14, -4)
-		# The huge display size is for the game title only; the
-		# pause headline keeps its original size.
+
 		menu_title.add_theme_font_size_override("font_size", 44)
 		menu_title_front.add_theme_font_size_override(
 			"font_size", 44
@@ -954,17 +981,6 @@ func show_menu(is_paused: bool) -> void:
 		menu_resume_btn.grab_focus()
 
 	else:
-		menu_title.text = "DashOut"
-		menu_title_front.text = menu_title.text
-		menu_title_front.position = Vector2(-4, -4)
-		# Display size for the game title on the main menu only.
-		# The panel simply grows if the wider word needs more
-		# room than PANEL_WIDTH.
-		menu_title.add_theme_font_size_override("font_size", 88)
-		menu_title_front.add_theme_font_size_override(
-			"font_size", 88
-		)
-
 		menu_resume_btn.visible = false
 		quit_race_btn.visible = false
 		reset_data_btn.visible = true
