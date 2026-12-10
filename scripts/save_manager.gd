@@ -295,7 +295,6 @@ static func default_data() -> Dictionary:
 		"vsync": true,
 		"fps_limit": 60,
 		"full_shadows": false,
-		"engine_hum": true,
 		"debug_items": false,
 		"music_volume": 100,
 		"sfx_volume": 100,

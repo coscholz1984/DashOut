@@ -42,7 +42,6 @@ signal garage_requested
 signal menu_requested
 
 signal full_shadows_requested
-signal engine_hum_requested
 
 signal quit_requested
 signal quit_race_requested
@@ -82,7 +81,6 @@ var menu_resume_btn: Button
 var menu_garage_btn: Button
 
 var full_shadows_btn: Button
-var engine_hum_btn: Button
 
 var options_btn: Button
 var quit_race_btn: Button
@@ -400,11 +398,6 @@ func _build_ui() -> void:
 		_on_sfx_volume_changed
 	)
 	left_column.add_child(sfx_slider)
-
-	engine_hum_btn = Button.new()
-	engine_hum_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	engine_hum_btn.pressed.connect(_on_engine_hum_pressed)
-	left_column.add_child(engine_hum_btn)
 
 	# --------------------------------------------------------
 	# LEFT COLUMN: GRAPHICS
@@ -850,8 +843,6 @@ Buy every upgrade, then see how far you can break the speed record!"""
 
 	# Initial shadow-mode label.
 	set_full_shadows(SaveManager.data.full_shadows)
-	# Initial engine-hum label.
-	set_engine_hum(SaveManager.data.engine_hum)
 
 	# Apply shared font and interaction colours to every button
 	# in the menu tree, including buttons in nested panels.
@@ -1024,12 +1015,6 @@ func set_full_shadows(enabled: bool) -> void:
 	)
 
 
-func set_engine_hum(enabled: bool) -> void:
-	engine_hum_btn.text = "ENGINE HUM: %s" % (
-		"ON" if enabled else "OFF"
-	)
-
-
 func is_options_open() -> bool:
 	return (
 		is_instance_valid(options_panel)
@@ -1175,10 +1160,6 @@ func _on_garage_pressed() -> void:
 
 func _on_full_shadows_pressed() -> void:
 	full_shadows_requested.emit()
-
-
-func _on_engine_hum_pressed() -> void:
-	engine_hum_requested.emit()
 
 
 func _on_quit_pressed() -> void:
@@ -1367,9 +1348,6 @@ func refresh_options() -> void:
 
 	# Shadow-mode button label.
 	set_full_shadows(SaveManager.data.full_shadows)
-
-	# Engine-hum button label.
-	set_engine_hum(SaveManager.data.engine_hum)
 
 
 func _on_music_volume_changed(value: float) -> void:

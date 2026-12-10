@@ -267,7 +267,6 @@ func _ready() -> void:
 
 	# Apply saved audio settings and start the menu music.
 	AudioManager.set_muted(SaveManager.data.muted)
-	AudioManager.set_engine_enabled(SaveManager.data.engine_hum)
 	AudioManager.play_menu_theme()
 
 	# DisplayManager owns the window (fullscreen, resolution); its _ready
@@ -410,7 +409,6 @@ func _build_ui() -> void:
 	)
 	
 	menu_ui.full_shadows_requested.connect(_toggle_full_shadows)
-	menu_ui.engine_hum_requested.connect(_toggle_engine_hum)
 	
 	menu_ui.quit_requested.connect(_on_quit)
 	menu_ui.quit_race_requested.connect(_show_run_summary)
@@ -494,9 +492,6 @@ func _spawn_player() -> void:
 
 
 func _toggle_garage() -> void:
-	if state == RaceSession.Mode.RUNNING:
-		AudioManager.stop_engine()
-
 	garage_ui.set_race_active(
 		state == RaceSession.Mode.RUNNING
 		or state == RaceSession.Mode.PAUSED
@@ -525,21 +520,6 @@ func _toggle_full_shadows() -> void:
 	SaveManager.data.full_shadows = not SaveManager.data.full_shadows
 	SaveManager.persist()
 	_apply_shadow_mode()
-
-
-## Toggles the engine sound and updates the audio state immediately.
-func _toggle_engine_hum() -> void:
-	SaveManager.data.engine_hum = not SaveManager.data.engine_hum
-	SaveManager.persist()
-
-	AudioManager.set_engine_enabled(SaveManager.data.engine_hum)
-	menu_ui.set_engine_hum(SaveManager.data.engine_hum)
-
-	if (
-		SaveManager.data.engine_hum
-		and state == RaceSession.Mode.RUNNING
-	):
-		AudioManager.start_engine()
 
 
 ## Applies the selected shadow mode to the player and active entities.
@@ -624,7 +604,6 @@ func _on_debug_reset() -> void:
 	# Audio state back to defaults (mute off, default volumes;
 	# refresh_options re-applies the volume sliders).
 	AudioManager.set_muted(SaveManager.data.muted)
-	AudioManager.set_engine_enabled(SaveManager.data.engine_hum)
 
 	# Debug item placement back to default (off).
 	if is_instance_valid(entity_manager):
@@ -714,7 +693,6 @@ func _on_menu() -> void:
 	# Leaving the race for the menu ends the run — record it.
 	_record_run_score()
 
-	AudioManager.stop_engine()
 	# Back outside the race: the ambient menu theme crossfades
 	# in over the race breakbeat.
 	AudioManager.play_menu_theme()
@@ -740,7 +718,6 @@ func _on_start(from_menu: bool = true) -> void:
 		SaveManager.persist()
 
 	AudioManager.start_music()
-	AudioManager.start_engine()
 
 	entity_manager.clear_entities()
 	scenery.restore_layout()
@@ -1199,7 +1176,6 @@ func _process(delta: float) -> void:
 					)
 				)
 
-	AudioManager.set_engine_speed(speed_kmh)
 	entity_manager.spawn_step(delta)
 	entity_manager.update_ents(delta)
 	session.step_economy()
@@ -1289,11 +1265,6 @@ func _crash(victim: Node3D = null) -> void:
 		entity_manager.explode(victim)
 		AudioManager.play("explode")
 
-	# Persist the distance
-	# best and hand over to the end-of-run screen, which shows
-	# the final score (recorded once the player leaves it).
-	AudioManager.stop_engine()
-
 	SaveManager.data.best = maxi(
 		SaveManager.data.best,
 		int(distance_travelled)
@@ -1330,7 +1301,6 @@ func _pause_run() -> void:
 		return
 
 	state = RaceSession.Mode.PAUSED
-	AudioManager.stop_engine()
 	_reset_super_charge()
 	_refresh_menu()
 
@@ -1340,7 +1310,6 @@ func _resume_run() -> void:
 		return
 
 	state = RaceSession.Mode.RUNNING
-	AudioManager.start_engine()
 	_refresh_menu()
 
 
