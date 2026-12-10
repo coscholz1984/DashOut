@@ -225,9 +225,7 @@ func _build_ui() -> void:
 	logo_material.shader = preload("res://shaders/menu_logo.gdshader")
 	menu_logo.material = logo_material
 	menu_container.add_child(menu_logo)
-	
 	menu_title.visible = false
-	menu_container.add_child(menu_title)
 
 	# Apply the existing shader to the text title only.
 	_apply_title_material_deferred()
