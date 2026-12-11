@@ -1,8 +1,8 @@
 class_name EntityManager
 extends Node3D
+
 ## Manages spawned traffic, pickups and projectiles.
 ## Handles spawning, movement, collision detection and entity lifecycle.
-
 ## Emitted when traffic collides with the unshielded player.
 ## main.gd handles the resulting crash.
 signal player_crashed(victim: Node3D)
@@ -14,13 +14,6 @@ signal toast_requested(message: String)
 ## while the shield is active.
 ## The intensity drives the shield ripple effect in main.gd.
 signal near_miss(intensity: float)
-
-## Game controller providing access to race state and shared systems.
-var host: RaceMain
-var layout: TrackLayout
-var segment_manager: TrackTopology
-var entities: Array[Dictionary] = []
-var spawn_cooldown := 1.2
 
 ## Forward speed of the SUPER SHOT shockwave relative to the player.
 const WAVE_SPEED := 140.0
@@ -51,12 +44,15 @@ const TRAFFIC_PALETTE := [
 const HEART_MODEL_PATH := "res://models/heart.glb"
 const HEART_MODEL_SCALE := Vector3.ONE * 1.2
 const HEART_MODEL_LIFT := 0.0
+
 const GUN_MODEL_PATH := "res://models/ammo_box.glb"
 const GUN_MODEL_SCALE := Vector3.ONE * 1.2
 const GUN_MODEL_LIFT := 0.0
+
 const SHIELD_MODEL_PATH := "res://models/shield.glb"
 const SHIELD_MODEL_SCALE := Vector3.ONE * 3.3
 const SHIELD_MODEL_LIFT := 0.3
+
 const COIN_MODEL_PATH := "res://models/dollar.glb"
 const COIN_MODEL_SCALE := Vector3.ONE * 0.7
 const COIN_MODEL_LIFT := 0.0
@@ -69,19 +65,24 @@ const COIN_MODEL_ROTATION := Vector3(PI / 2.0, 0.0, 0.0)
 ## a subtle colour accent.
 const AMMO_GLOW := Color(0.5, 0.7, 0.8)
 const AMMO_GLOW_STRENGTH := 0.05
+
 const SHIELD_GLOW := Color("339af0")
 const SHIELD_GLOW_STRENGTH := 0.2
+
 const COIN_GLOW := Color("37b24d")
 const COIN_GLOW_STRENGTH := 0.0
+
 ## Brightness multiplier applied to imported pickup textures.
 ## Values above 1.0 brighten the original albedo without replacing
 ## the imported material's appearance.
 const IMPORT_BRIGHTNESS := 1.7
+
 ## Silhouette outline applied to imported pickup models.
 ## Its unlit appearance keeps pickups visible against different
 ## road and lighting conditions.
 const OUTLINE_COLOR := Color(0.85, 0.92, 1.0)
 const OUTLINE_THICKNESS := 1.06
+
 ## Point-light colour used by the life pickup.
 const HEART_GLOW := Color("ff6b6b")
 
@@ -97,26 +98,20 @@ const PICKUP_LIGHT_LAYER := 20
 ## Local position of the pickup light, aligned with the world
 ## lighting direction.
 const PICKUP_LIGHT_OFFSET := Vector3(-0.7, 2.0, 1.2)
-var oncoming_lanes: Array = [0, 2]
 
-## Debug mode: replaces random pickup placement with a regular
-## column containing every pickup type.
-## Controlled by the corresponding option in the main menu.
-var debug_items := false
-var debug_next_distance := 0.0
 const DEBUG_ITEM_SPACING := 20.0
 const DEBUG_ITEM_GAP := 3.2
-var same_lanes: Array = [0, 1, 2]
 
-# Traffic behaviour at lane closures.
 const CLOSURE_LOOKAHEAD := 120.0
 const CLOSURE_BRAKE_DURATION := 2.25
 const CLOSURE_FADE_DURATION := 1.0
+
 ## Maximum road distance over which traffic fades out before
 ## reaching a lane closure. At higher speeds the fade duration
 ## shortens to keep the fade distance approximately constant.
 const CLOSURE_FADE_DISTANCE := 60.0
 const CLOSURE_STOP_MARGIN := 15.0
+
 ## Interval between lane-closure lookahead scans for each traffic ship.
 ## Avoids repeating the relatively expensive scan every frame.
 const CLOSURE_SCAN_INTERVAL := 0.2
@@ -133,13 +128,34 @@ const CLOSURE_BRAKE_LEAD := 0.8
 const CAR_FOLLOW_GAP := 14.0
 const CAR_MIN_GAP := 8.0
 
+## Game controller providing access to race state and shared systems.
+var host: RaceMain
+var layout: TrackLayout
+var segment_manager: TrackTopology
+
+var entities: Array[Dictionary] = []
+
+var spawn_cooldown := 1.2
+
+var oncoming_lanes: Array = [0, 2]
+
+## Debug mode: replaces random pickup placement with a regular
+## column containing every pickup type.
+## Controlled by the corresponding option in the main menu.
+var debug_items := false
+var debug_next_distance := 0.0
+
+var same_lanes: Array = [0, 1, 2]
+
 
 func set_segment_manager(manager: TrackTopology) -> void:
 	segment_manager = manager
 
+
 func configure(controller: RaceMain, road_layout: TrackLayout) -> void:
 	host = controller
 	layout = road_layout
+
 
 ## Updates the road layout, repositions existing entities and
 ## resets traffic spawning for the new lane configuration.
@@ -163,6 +179,7 @@ func clear_entities() -> void:
 			(node as Node3D).queue_free()
 
 	entities.clear()
+
 
 ## Resets spawn timing and distributes traffic between available lanes.
 ## One edge lane is reserved for oncoming traffic; remaining lanes
@@ -209,125 +226,6 @@ func register_wave(wave: Node3D, z_position: float) -> void:
 	})
 
 
-func _lane_blocked(lane_index: int, z0: float) -> bool:
-	for entity in entities:
-		if (
-			entity.type == "car"
-			and entity.lane == lane_index
-			and absf(entity.z - z0) < 16.0
-		):
-			return true
-	return false
-
-
-func _lane_stays_open(lane_index: int, spawn_z: float) -> bool:
-	if segment_manager == null:
-		return true
-	var player_distance: float = host.distance_travelled
-	var spawn_distance := player_distance - spawn_z
-
-	# Validate both the path to the spawn point and the road ahead.
-	# Oncoming traffic travels toward the player, while same-direction
-	# traffic moves away, so both portions of the path must be checked.
-	var ahead: float = maxf(
-		CLOSURE_LOOKAHEAD,
-		float(host.world_speed) * 2.5 + 60.0
-	)
-	return (
-		segment_manager.is_lane_open_between(
-			lane_index, player_distance, spawn_distance
-		)
-		and segment_manager.is_lane_open_between(
-			lane_index, spawn_distance, spawn_distance + ahead
-		)
-	)
-
-
-func _get_lane_center(lane_index: int, relative_z: float) -> float:
-	if segment_manager == null:
-		return layout.get_lane_center(lane_index)
-
-	var track_distance: float = host.distance_travelled - relative_z
-	return segment_manager.get_lane_center_at(lane_index)
-
-
-func _open_lanes_for_path(spawn_z: float) -> Array[int]:
-	var result: Array[int] = []
-	for lane_index in layout.get_all_lane_indices():
-		if _lane_stays_open(lane_index, spawn_z):
-			result.append(lane_index)
-	return result
-
-
-func _get_lane_closure_distance(entity: Dictionary) -> float:
-	if segment_manager == null:
-		return INF
-
-	var car_speed: float = host.world_speed * (
-		(1.0 + float(entity.rel)) if entity.oncoming else (1.0 - float(entity.rel))
-	)
-
-	var relative_track_speed: float = host.world_speed - car_speed
-
-	if absf(relative_track_speed) < 0.01:
-		return INF
-
-	var current_distance: float = host.distance_travelled - float(entity.z)
-	var direction := signf(relative_track_speed)
-
-	# Scale the lookahead with speed so traffic has enough distance
-	# to brake and fade out before reaching the closure.
-	var lead_distance: float = (
-		host.world_speed * CLOSURE_BRAKE_DURATION
-		+ CLOSURE_FADE_DISTANCE
-	)
-	var lookahead := maxf(CLOSURE_LOOKAHEAD, lead_distance)
-	var steps := 48
-	var step_distance := lookahead / float(steps)
-
-	for i in range(1, steps + 1):
-		var test_distance := current_distance + direction * step_distance * float(i)
-
-		if not segment_manager.get_available_lane_indices(test_distance).has(int(entity.lane)):
-			return test_distance
-
-	return INF
-
-
-func _set_visual_transparency(node: Node, amount: float) -> void:
-	if node is GeometryInstance3D:
-		(node as GeometryInstance3D).transparency = clampf(amount, 0.0, 1.0)
-
-	for child in node.get_children():
-		_set_visual_transparency(child, amount)
-
-
-## Plays the destruction effect for a traffic ship or other entity.
-## Duplicates its materials before applying the emission flash,
-## then fades the node out before freeing it.
-##
-## Callers must ensure the entity is excluded from active tracking
-## before the next entity update.
-func _vaporise(node: Node3D, glow_energy := 5.0) -> void:
-	for mi in node.find_children("*", "MeshInstance3D", true, false):
-		var material := (mi as MeshInstance3D).get_active_material(0)
-		if material is StandardMaterial3D:
-			var hot := (material as StandardMaterial3D).duplicate()
-			hot.emission_enabled = true
-			hot.emission = Color(1.0, 0.8, 0.45)
-			hot.emission_energy_multiplier = glow_energy
-			(mi as MeshInstance3D).material_override = hot
-	var tween: Tween = host.create_tween()
-	# Hold the emission flash while the explosion plays, then
-	# fade out the ship before freeing it.
-	tween.tween_interval(0.1)
-	tween.tween_method(
-		_set_visual_transparency.bind(node),
-		0.0, 1.0, 0.25
-	)
-	tween.tween_callback(node.queue_free)
-
-
 ## Run-end explosion hook: main.gd calls this when the LAST life
 ## is gone so the player ship — and, for a traffic hit, the ship
 ## that caused the crash — burn out with the game-over screen
@@ -347,6 +245,7 @@ func explode(node: Node3D) -> void:
 			entities.remove_at(i)
 	_vaporise(node)
 	_boom(node.global_position)
+
 
 ## Advances traffic and pickup spawning.
 ## Selects an available lane, creates traffic and places pickups
@@ -445,28 +344,6 @@ func spawn_step(delta: float) -> void:
 			_spawn_power(kind, power_lane, -160.0)
 
 
-## Spawns a column containing every pickup type at regular distance
-## intervals. Uses the first available lane and skips the column
-## when no suitable lane is open.
-func _spawn_debug_column() -> void:
-	if host.distance_travelled < debug_next_distance:
-		return
-	debug_next_distance = (
-		host.distance_travelled + DEBUG_ITEM_SPACING
-	)
-	var open_lanes := _open_lanes_for_path(-170.0)
-	if open_lanes.is_empty():
-		return
-	var lane_index: int = open_lanes[0]
-	var z := -170.0
-	for kind in ["life", "shield", "ammo", "coin"]:
-		if kind == "coin":
-			_spawn_coin(lane_index, z)
-		else:
-			_spawn_power(kind, lane_index, z)
-		z -= DEBUG_ITEM_GAP
-
-
 ## Builds the coin model shared by world pickups and HUD icons.
 ## Uses the imported model when available, otherwise creates
 ## procedural coin geometry.
@@ -492,32 +369,6 @@ static func build_coin_model() -> Node3D:
 		Vector3(0, 0.02, 0), model_root, PI / 2
 	)
 	return model_root
-
-## Spawns a coin pickup in the specified lane and at the given
-## relative road position.
-func _spawn_coin(lane_index: int, z: float) -> void:
-	var pickup_model := build_coin_model()
-
-	pickup_model.position = Vector3(_get_lane_center(lane_index, z), 0.8, z)
-	# Position the blob shadow beneath the hovering pickup.
-	var coin_blob := Primitives.shadow_blob(pickup_model, Vector2(1.3, 1.3), -0.625)
-	# Store the shadow offset in world-aligned coordinates.
-	# The pickup rotates, so update_ents counter-rotates this offset
-	# to keep the shadow direction fixed.
-	coin_blob.set_meta("offset", Vector3(0.22, -0.625, -0.38))
-	Primitives.apply_shadow_mode(pickup_model, SaveManager.data.full_shadows)
-	add_child(pickup_model)
-	# Add the silhouette outline used by world pickups.
-	_add_outline(pickup_model)
-	_add_pickup_light(pickup_model, COIN_GLOW)
-	entities.append({
-		"type": "coin",
-		"lane": lane_index,
-		"z": z,
-		"node": pickup_model,
-		"blob": coin_blob
-	})
-	host.pickups_spawned += 1
 
 
 ## Builds a powerup model shared by world pickups and HUD icons.
@@ -646,205 +497,6 @@ static func build_power_model(kind: String) -> Node3D:
 
 	return model_root
 
-
-## Loads an imported pickup scene, returning null if the resource
-## is missing or is not a PackedScene.
-static func _pickup_scene(path: String) -> PackedScene:
-	if not ResourceLoader.exists(path):
-		push_warning("[EntityManager] missing pickup model: " + path)
-		return null
-	var scene := load(path)
-	if scene is PackedScene:
-		return scene
-	push_warning("[EntityManager] not a PackedScene: " + path)
-	return null
-
-
-## Loads and configures an imported pickup model.
-## Applies the shared neon material to life pickups, while other
-## pickup types retain their imported materials with an added glow.
-## Returns null when the model is unavailable so the caller can
-## use the procedural fallback.
-static func _imported_pickup_model(kind: String) -> Node3D:
-	var path := ""
-	var scale := Vector3.ONE
-	var lift := 0.0
-	var rotation := Vector3.ZERO
-	match kind:
-		"life":
-			path = HEART_MODEL_PATH
-			scale = HEART_MODEL_SCALE
-			lift = HEART_MODEL_LIFT
-		"ammo":
-			path = GUN_MODEL_PATH
-			scale = GUN_MODEL_SCALE
-			lift = GUN_MODEL_LIFT
-		"shield":
-			path = SHIELD_MODEL_PATH
-			scale = SHIELD_MODEL_SCALE
-			lift = SHIELD_MODEL_LIFT
-		"coin":
-			path = COIN_MODEL_PATH
-			scale = COIN_MODEL_SCALE
-			lift = COIN_MODEL_LIFT
-			# Orient the bill bundle so its face points toward the player.
-			rotation = COIN_MODEL_ROTATION
-		_:
-			return null
-
-	var scene := _pickup_scene(path)
-	if scene == null:
-		return null
-	var model := scene.instantiate()
-	model.name = "ImportedPickup"
-	model.scale = scale
-	model.position.y = lift
-	model.rotation = rotation
-	match kind:
-		"life":
-			_apply_pickup_material(model, PickupMaterials.heart())
-		"ammo":
-			_boost_imported_material(
-				model, AMMO_GLOW, AMMO_GLOW_STRENGTH
-			)
-		"shield":
-			# comes with its own material — glow boost only
-			_boost_imported_material(
-				model, SHIELD_GLOW, SHIELD_GLOW_STRENGTH
-			)
-		"coin":
-			_boost_imported_material(
-				model, COIN_GLOW, COIN_GLOW_STRENGTH
-			)
-		# Outlines are added by the world spawners, not by this shared
-		# model builder, so HUD icons remain without an outline.
-	return model
-
-
-## Replaces the material on every mesh in an imported pickup model.
-## Used for pickup types that adopt the shared neon material style.
-static func _apply_pickup_material(root: Node3D, material: Material) -> void:
-	for mesh in root.find_children("*", "MeshInstance3D", true, false):
-		(mesh as MeshInstance3D).material_override = material
-
-
-## Brightens an imported pickup while preserving its original textures.
-##
-## Each StandardMaterial3D is duplicated before modification so the
-## imported resource remains unchanged. The albedo is brightened,
-## metallic response is reduced, and a subtle additive emission
-## provides the pickup's colour identity.
-##
-## ShaderMaterials are left unchanged.
-static func _boost_imported_material(
-	root: Node3D, color: Color, strength: float
-) -> void:
-	for mesh in root.find_children("*", "MeshInstance3D", true, false):
-		var instance := mesh as MeshInstance3D
-		for surface_index in instance.get_surface_override_material_count():
-			var material := instance.get_active_material(surface_index)
-			if material is StandardMaterial3D:
-				var boosted := (material as StandardMaterial3D).duplicate()
-				boosted.metallic = minf(boosted.metallic, 0.2)
-				# Values above 1.0 brighten the original albedo texture.
-				boosted.albedo_color = Color(
-					IMPORT_BRIGHTNESS,
-					IMPORT_BRIGHTNESS,
-					IMPORT_BRIGHTNESS
-				)
-				boosted.emission_enabled = true
-				boosted.emission_operator = (
-					BaseMaterial3D.EMISSION_OP_ADD
-				)
-				boosted.emission = color
-				boosted.emission_energy_multiplier = strength
-				instance.set_surface_override_material(
-					surface_index, boosted
-				)
-
-
-## Returns the light colour associated with a pickup type.
-func _pickup_light_color(kind: String) -> Color:
-	match kind:
-		"life":
-			return HEART_GLOW
-		"ammo":
-			return AMMO_GLOW
-		"shield":
-			return SHIELD_GLOW
-	return Color.WHITE
-
-
-func _add_pickup_light(parent: Node3D, color: Color) -> void:
-	var light := OmniLight3D.new()
-	light.name = "PickupLight"
-	light.light_color = color
-	light.omni_range = PICKUP_LIGHT_RANGE
-	light.light_energy = PICKUP_LIGHT_ENERGY
-	# Pickup lights do not cast shadows; the blob shadow handles this.
-	light.shadow_enabled = false
-	# Restrict this light to the pickup's dedicated render layer.
-	# This prevents it from illuminating the surrounding road.
-	var layer_bit := 1 << (PICKUP_LIGHT_LAYER - 1)
-	light.light_cull_mask = layer_bit
-	light.position = PICKUP_LIGHT_OFFSET
-	parent.add_child(light)
-	# Add all pickup meshes to the light's render layer.
-	for mesh in parent.find_children("*", "MeshInstance3D", true, false):
-		(mesh as GeometryInstance3D).layers |= layer_bit
-
-
-## Adds an inverted-hull outline to every mesh in an imported model.
-## Enlarged, front-face-culled copies render only beyond the original
-## silhouettes, producing a consistent outline against the environment.
-##
-## Outline meshes are named "Outline" so Primitives.apply_shadow_mode()
-## excludes them from real-time shadow casting.
-static func _add_outline(root: Node3D) -> void:
-	var material := Primitives.mat(OUTLINE_COLOR, 0.0, 1.0)
-	material.shading_mode = (
-		BaseMaterial3D.SHADING_MODE_UNSHADED
-	)
-	material.cull_mode = BaseMaterial3D.CULL_FRONT
-	for mesh in root.find_children("*", "MeshInstance3D", true, false):
-		var instance := mesh as MeshInstance3D
-		if instance.mesh == null:
-			continue
-		var outline := MeshInstance3D.new()
-		outline.name = "Outline"
-		outline.mesh = instance.mesh
-		outline.material_override = material
-		outline.scale = Vector3.ONE * OUTLINE_THICKNESS
-		outline.cast_shadow = (
-			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		)
-		instance.add_child(outline)
-
-## Spawns a powerup in the specified lane and at the given road position.
-## Adds its shadow, outline and local light before registering it
-## with the entity manager.
-func _spawn_power(kind: String, lane_index: int, z: float) -> void:
-	var pickup_model := build_power_model(kind)
-
-	pickup_model.position = Vector3(_get_lane_center(lane_index, z), 0.9, z)
-	# Place the blob shadow on the road beneath the hovering pickup.
-	var power_blob := Primitives.shadow_blob(pickup_model, Vector2(1.6, 1.6), -0.725)
-	# Store the sun-aligned shadow offset for counter-rotation in update_ents().
-	power_blob.set_meta("offset", Vector3(0.25, -0.725, -0.44))
-	Primitives.apply_shadow_mode(pickup_model, SaveManager.data.full_shadows)
-	add_child(pickup_model)
-	# Add the outline to world pickups; shared HUD models remain unoutlined.
-	_add_outline(pickup_model)
-	# Add a local light restricted to the pickup's own meshes.
-	_add_pickup_light(pickup_model, _pickup_light_color(kind))
-	entities.append({
-		"type": kind,
-		"lane": lane_index,
-		"z": z,
-		"node": pickup_model,
-		"blob": power_blob
-	})
-	host.pickups_spawned += 1
 
 ## Updates all active traffic, projectiles and pickups.
 ## Handles movement, collisions, collection, destruction and cleanup.
@@ -1218,6 +870,376 @@ func update_ents(delta: float) -> void:
 				keep.append(entity)
 
 	entities = keep
+
+
+func _lane_blocked(lane_index: int, z0: float) -> bool:
+	for entity in entities:
+		if (
+			entity.type == "car"
+			and entity.lane == lane_index
+			and absf(entity.z - z0) < 16.0
+		):
+			return true
+	return false
+
+
+func _lane_stays_open(lane_index: int, spawn_z: float) -> bool:
+	if segment_manager == null:
+		return true
+	var player_distance: float = host.distance_travelled
+	var spawn_distance := player_distance - spawn_z
+
+	# Validate both the path to the spawn point and the road ahead.
+	# Oncoming traffic travels toward the player, while same-direction
+	# traffic moves away, so both portions of the path must be checked.
+	var ahead: float = maxf(
+		CLOSURE_LOOKAHEAD,
+		float(host.world_speed) * 2.5 + 60.0
+	)
+	return (
+		segment_manager.is_lane_open_between(
+			lane_index, player_distance, spawn_distance
+		)
+		and segment_manager.is_lane_open_between(
+			lane_index, spawn_distance, spawn_distance + ahead
+		)
+	)
+
+
+func _get_lane_center(lane_index: int, relative_z: float) -> float:
+	if segment_manager == null:
+		return layout.get_lane_center(lane_index)
+
+	var track_distance: float = host.distance_travelled - relative_z
+	return segment_manager.get_lane_center_at(lane_index)
+
+
+func _open_lanes_for_path(spawn_z: float) -> Array[int]:
+	var result: Array[int] = []
+	for lane_index in layout.get_all_lane_indices():
+		if _lane_stays_open(lane_index, spawn_z):
+			result.append(lane_index)
+	return result
+
+
+func _get_lane_closure_distance(entity: Dictionary) -> float:
+	if segment_manager == null:
+		return INF
+
+	var car_speed: float = host.world_speed * (
+		(1.0 + float(entity.rel)) if entity.oncoming else (1.0 - float(entity.rel))
+	)
+
+	var relative_track_speed: float = host.world_speed - car_speed
+
+	if absf(relative_track_speed) < 0.01:
+		return INF
+
+	var current_distance: float = host.distance_travelled - float(entity.z)
+	var direction := signf(relative_track_speed)
+
+	# Scale the lookahead with speed so traffic has enough distance
+	# to brake and fade out before reaching the closure.
+	var lead_distance: float = (
+		host.world_speed * CLOSURE_BRAKE_DURATION
+		+ CLOSURE_FADE_DISTANCE
+	)
+	var lookahead := maxf(CLOSURE_LOOKAHEAD, lead_distance)
+	var steps := 48
+	var step_distance := lookahead / float(steps)
+
+	for i in range(1, steps + 1):
+		var test_distance := current_distance + direction * step_distance * float(i)
+
+		if not segment_manager.get_available_lane_indices(test_distance).has(int(entity.lane)):
+			return test_distance
+
+	return INF
+
+
+func _set_visual_transparency(node: Node, amount: float) -> void:
+	if node is GeometryInstance3D:
+		(node as GeometryInstance3D).transparency = clampf(amount, 0.0, 1.0)
+
+	for child in node.get_children():
+		_set_visual_transparency(child, amount)
+
+
+## Plays the destruction effect for a traffic ship or other entity.
+## Duplicates its materials before applying the emission flash,
+## then fades the node out before freeing it.
+##
+## Callers must ensure the entity is excluded from active tracking
+## before the next entity update.
+func _vaporise(node: Node3D, glow_energy := 5.0) -> void:
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var material := (mi as MeshInstance3D).get_active_material(0)
+		if material is StandardMaterial3D:
+			var hot := (material as StandardMaterial3D).duplicate()
+			hot.emission_enabled = true
+			hot.emission = Color(1.0, 0.8, 0.45)
+			hot.emission_energy_multiplier = glow_energy
+			(mi as MeshInstance3D).material_override = hot
+	var tween: Tween = host.create_tween()
+	# Hold the emission flash while the explosion plays, then
+	# fade out the ship before freeing it.
+	tween.tween_interval(0.1)
+	tween.tween_method(
+		func(amount: float) -> void:
+			_set_visual_transparency(node, amount),
+		0.0, 1.0, 0.25
+	)
+	tween.tween_callback(node.queue_free)
+
+
+## Spawns a column containing every pickup type at regular distance
+## intervals. Uses the first available lane and skips the column
+## when no suitable lane is open.
+func _spawn_debug_column() -> void:
+	if host.distance_travelled < debug_next_distance:
+		return
+	debug_next_distance = (
+		host.distance_travelled + DEBUG_ITEM_SPACING
+	)
+	var open_lanes := _open_lanes_for_path(-170.0)
+	if open_lanes.is_empty():
+		return
+	var lane_index: int = open_lanes[0]
+	var z := -170.0
+	for kind in ["life", "shield", "ammo", "coin"]:
+		if kind == "coin":
+			_spawn_coin(lane_index, z)
+		else:
+			_spawn_power(kind, lane_index, z)
+		z -= DEBUG_ITEM_GAP
+
+
+## Spawns a coin pickup in the specified lane and at the given
+## relative road position.
+func _spawn_coin(lane_index: int, z: float) -> void:
+	var pickup_model := build_coin_model()
+
+	pickup_model.position = Vector3(_get_lane_center(lane_index, z), 0.8, z)
+	# Position the blob shadow beneath the hovering pickup.
+	var coin_blob := Primitives.shadow_blob(pickup_model, Vector2(1.3, 1.3), -0.625)
+	# Store the shadow offset in world-aligned coordinates.
+	# The pickup rotates, so update_ents counter-rotates this offset
+	# to keep the shadow direction fixed.
+	coin_blob.set_meta("offset", Vector3(0.22, -0.625, -0.38))
+	Primitives.apply_shadow_mode(pickup_model, SaveManager.data.full_shadows)
+	add_child(pickup_model)
+	# Add the silhouette outline used by world pickups.
+	_add_outline(pickup_model)
+	_add_pickup_light(pickup_model, COIN_GLOW)
+	entities.append({
+		"type": "coin",
+		"lane": lane_index,
+		"z": z,
+		"node": pickup_model,
+		"blob": coin_blob
+	})
+	host.pickups_spawned += 1
+
+
+## Loads an imported pickup scene, returning null if the resource
+## is missing or is not a PackedScene.
+static func _pickup_scene(path: String) -> PackedScene:
+	if not ResourceLoader.exists(path):
+		push_warning("[EntityManager] missing pickup model: " + path)
+		return null
+	var scene := load(path)
+	if scene is PackedScene:
+		return scene
+	push_warning("[EntityManager] not a PackedScene: " + path)
+	return null
+
+
+## Loads and configures an imported pickup model.
+## Applies the shared neon material to life pickups, while other
+## pickup types retain their imported materials with an added glow.
+## Returns null when the model is unavailable so the caller can
+## use the procedural fallback.
+static func _imported_pickup_model(kind: String) -> Node3D:
+	var path := ""
+	var scale := Vector3.ONE
+	var lift := 0.0
+	var rotation := Vector3.ZERO
+	match kind:
+		"life":
+			path = HEART_MODEL_PATH
+			scale = HEART_MODEL_SCALE
+			lift = HEART_MODEL_LIFT
+		"ammo":
+			path = GUN_MODEL_PATH
+			scale = GUN_MODEL_SCALE
+			lift = GUN_MODEL_LIFT
+		"shield":
+			path = SHIELD_MODEL_PATH
+			scale = SHIELD_MODEL_SCALE
+			lift = SHIELD_MODEL_LIFT
+		"coin":
+			path = COIN_MODEL_PATH
+			scale = COIN_MODEL_SCALE
+			lift = COIN_MODEL_LIFT
+			# Orient the bill bundle so its face points toward the player.
+			rotation = COIN_MODEL_ROTATION
+		_:
+			return null
+
+	var scene := _pickup_scene(path)
+	if scene == null:
+		return null
+	var model := scene.instantiate()
+	model.name = "ImportedPickup"
+	model.scale = scale
+	model.position.y = lift
+	model.rotation = rotation
+	match kind:
+		"life":
+			_apply_pickup_material(model, PickupMaterials.heart())
+		"ammo":
+			_boost_imported_material(
+				model, AMMO_GLOW, AMMO_GLOW_STRENGTH
+			)
+		"shield":
+			# comes with its own material — glow boost only
+			_boost_imported_material(
+				model, SHIELD_GLOW, SHIELD_GLOW_STRENGTH
+			)
+		"coin":
+			_boost_imported_material(
+				model, COIN_GLOW, COIN_GLOW_STRENGTH
+			)
+		# Outlines are added by the world spawners, not by this shared
+		# model builder, so HUD icons remain without an outline.
+	return model
+
+
+## Replaces the material on every mesh in an imported pickup model.
+## Used for pickup types that adopt the shared neon material style.
+static func _apply_pickup_material(root: Node3D, material: Material) -> void:
+	for mesh in root.find_children("*", "MeshInstance3D", true, false):
+		(mesh as MeshInstance3D).material_override = material
+
+
+## Brightens an imported pickup while preserving its original textures.
+##
+## Each StandardMaterial3D is duplicated before modification so the
+## imported resource remains unchanged. The albedo is brightened,
+## metallic response is reduced, and a subtle additive emission
+## provides the pickup's colour identity.
+##
+## ShaderMaterials are left unchanged.
+static func _boost_imported_material(
+	root: Node3D, color: Color, strength: float
+) -> void:
+	for mesh in root.find_children("*", "MeshInstance3D", true, false):
+		var instance := mesh as MeshInstance3D
+		for surface_index in instance.get_surface_override_material_count():
+			var material := instance.get_active_material(surface_index)
+			if material is StandardMaterial3D:
+				var boosted := (material as StandardMaterial3D).duplicate()
+				boosted.metallic = minf(boosted.metallic, 0.2)
+				# Values above 1.0 brighten the original albedo texture.
+				boosted.albedo_color = Color(
+					IMPORT_BRIGHTNESS,
+					IMPORT_BRIGHTNESS,
+					IMPORT_BRIGHTNESS
+				)
+				boosted.emission_enabled = true
+				boosted.emission_operator = (
+					BaseMaterial3D.EMISSION_OP_ADD
+				)
+				boosted.emission = color
+				boosted.emission_energy_multiplier = strength
+				instance.set_surface_override_material(
+					surface_index, boosted
+				)
+
+
+## Returns the light colour associated with a pickup type.
+func _pickup_light_color(kind: String) -> Color:
+	match kind:
+		"life":
+			return HEART_GLOW
+		"ammo":
+			return AMMO_GLOW
+		"shield":
+			return SHIELD_GLOW
+	return Color.WHITE
+
+
+func _add_pickup_light(parent: Node3D, color: Color) -> void:
+	var light := OmniLight3D.new()
+	light.name = "PickupLight"
+	light.light_color = color
+	light.omni_range = PICKUP_LIGHT_RANGE
+	light.light_energy = PICKUP_LIGHT_ENERGY
+	# Pickup lights do not cast shadows; the blob shadow handles this.
+	light.shadow_enabled = false
+	# Restrict this light to the pickup's dedicated render layer.
+	# This prevents it from illuminating the surrounding road.
+	var layer_bit := 1 << (PICKUP_LIGHT_LAYER - 1)
+	light.light_cull_mask = layer_bit
+	light.position = PICKUP_LIGHT_OFFSET
+	parent.add_child(light)
+	# Add all pickup meshes to the light's render layer.
+	for mesh in parent.find_children("*", "MeshInstance3D", true, false):
+		(mesh as GeometryInstance3D).layers |= layer_bit
+
+
+## Adds an inverted-hull outline to every mesh in an imported model.
+## Enlarged, front-face-culled copies render only beyond the original
+## silhouettes, producing a consistent outline against the environment.
+##
+## Outline meshes are named "Outline" so Primitives.apply_shadow_mode()
+## excludes them from real-time shadow casting.
+static func _add_outline(root: Node3D) -> void:
+	var material := Primitives.mat(OUTLINE_COLOR, 0.0, 1.0)
+	material.shading_mode = (
+		BaseMaterial3D.SHADING_MODE_UNSHADED
+	)
+	material.cull_mode = BaseMaterial3D.CULL_FRONT
+	for mesh in root.find_children("*", "MeshInstance3D", true, false):
+		var instance := mesh as MeshInstance3D
+		if instance.mesh == null:
+			continue
+		var outline := MeshInstance3D.new()
+		outline.name = "Outline"
+		outline.mesh = instance.mesh
+		outline.material_override = material
+		outline.scale = Vector3.ONE * OUTLINE_THICKNESS
+		outline.cast_shadow = (
+			GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		)
+		instance.add_child(outline)
+
+
+## Spawns a powerup in the specified lane and at the given road position.
+## Adds its shadow, outline and local light before registering it
+## with the entity manager.
+func _spawn_power(kind: String, lane_index: int, z: float) -> void:
+	var pickup_model := build_power_model(kind)
+
+	pickup_model.position = Vector3(_get_lane_center(lane_index, z), 0.9, z)
+	# Place the blob shadow on the road beneath the hovering pickup.
+	var power_blob := Primitives.shadow_blob(pickup_model, Vector2(1.6, 1.6), -0.725)
+	# Store the sun-aligned shadow offset for counter-rotation in update_ents().
+	power_blob.set_meta("offset", Vector3(0.25, -0.725, -0.44))
+	Primitives.apply_shadow_mode(pickup_model, SaveManager.data.full_shadows)
+	add_child(pickup_model)
+	# Add the outline to world pickups; shared HUD models remain unoutlined.
+	_add_outline(pickup_model)
+	# Add a local light restricted to the pickup's own meshes.
+	_add_pickup_light(pickup_model, _pickup_light_color(kind))
+	entities.append({
+		"type": kind,
+		"lane": lane_index,
+		"z": z,
+		"node": pickup_model,
+		"blob": power_blob
+	})
+	host.pickups_spawned += 1
 
 
 ## Creates an expanding energy-shell explosion at the given position.

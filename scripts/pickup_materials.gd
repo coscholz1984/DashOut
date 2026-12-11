@@ -1,18 +1,5 @@
-
 class_name PickupMaterials
 extends Object
-## Provides shared glow materials for the different pickup components.
-## Materials use Primitives.glow_mat() for consistent lighting and
-## appearance across the game.
-
-## Creates a pickup material with the specified base, glow and rim properties.
-static func _mat(base: Color, metal: float, rough: float,
-		glow: Color, glow_energy: float,
-		rim: Color, rim_energy: float
-) -> Material:
-	return Primitives.glow_mat(
-		base, metal, rough, glow, glow_energy, rim, rim_energy
-	)
 
 
 ## ❤ life pickup — hot red with a strong rim glow.
@@ -62,7 +49,7 @@ static func gun_dark() -> Material:
 
 
 ## 🪙 coin — gold, metallic nearly maxed, roughness at the floor of
-## what still reads as metal, and stronger glow/rim so the polish 
+## what still reads as metal, and stronger glow/rim so the polish
 ## flashes as it spins under the sun.
 static func coin() -> Material:
 	return _mat(
@@ -78,4 +65,17 @@ static func coin_core() -> Material:
 		Color("fcc419"), 0.92, 0.05,
 		Color("fcc419"), 0.55,
 		Color("fff3bf"), 0.9
+	)
+
+
+## Provides shared glow materials for the different pickup components.
+## Materials use Primitives.glow_mat() for consistent lighting and
+## appearance across the game.
+## Creates a pickup material with the specified base, glow and rim properties.
+static func _mat(base: Color, metal: float, rough: float,
+		glow: Color, glow_energy: float,
+		rim: Color, rim_energy: float
+) -> Material:
+	return Primitives.glow_mat(
+		base, metal, rough, glow, glow_energy, rim, rim_energy
 	)

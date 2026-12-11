@@ -1,25 +1,24 @@
-
 class_name GarageUI
 extends Control
+
 ## Manages the garage interface, including item selection,
 ## upgrades, customization and the live 3D preview.
 ## Emits selection signals; main.gd handles purchases and equips.
-
 signal track_selected(skin: Dictionary)
 signal model_selected(model: Dictionary)
 signal upgrade_selected(upgrade: Dictionary, ship_id: String)
 signal effect_color_changed(key: String, color: Color)
 signal close_requested
 
+## Animated neon shader for the front layer of the DashOut title.
+const TITLE_SHADER: Shader = preload("res://shaders/title_gradient.gdshader")
+
 var ship_page: VBoxContainer
 var themes_page: ScrollContainer
 var race_active := false
-
 var cash_label: Label
 var equipped_label: Label
 var tabs: TabContainer
-
-# Ship presentation page.
 var selected_model_id := ""
 var ship_name_label: Label
 var ship_affiliation_label: Label
@@ -35,13 +34,14 @@ var next_ship_button: Button
 ## Colour pickers in the EFFECTS tab, keyed by their SaveManager
 ## field names ("effect_flame", "effect_shot", "effect_overdrive").
 var effect_pickers: Dictionary = {}
+
 var track_grid: GridContainer
 var upgrade_grid: GridContainer
-
 var preview_viewport: SubViewport
 var preview_theme_root: Node3D
 var preview_root: Node3D
 var preview_ship: PlayerShip
+
 ## Blob shadow of the preview ship. Its offset is counter-rotated
 ## in _process() to keep the shadow direction fixed in world space.
 var preview_blob: Node3D
@@ -54,22 +54,6 @@ var _preview_rotation := 0.0
 ## never modify SaveManager data.
 var preview_track_id := ""
 var preview_model_id := ""
-
-## Animated neon shader for the front layer of the DashOut title.
-const TITLE_SHADER: Shader = preload("res://shaders/title_gradient.gdshader")
-
-## Creates the ShaderMaterial used by the animated title label.
-static func title_material() -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = TITLE_SHADER
-	return mat
-
-# =============================================================
-# LIFECYCLE
-# =============================================================
-
-func configure_road_layout(shared_layout: TrackLayout) -> void:
-	road_layout = shared_layout
 
 
 func _ready() -> void:
@@ -97,9 +81,102 @@ func _process(delta: float) -> void:
 		)
 
 
-# =============================================================
-# GARAGE UI
-# =============================================================
+## Creates the ShaderMaterial used by the animated title label.
+static func title_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = TITLE_SHADER
+	return mat
+
+
+func configure_road_layout(shared_layout: TrackLayout) -> void:
+	road_layout = shared_layout
+
+
+## Updates the garage between normal and race-active modes.
+func set_race_active(active: bool) -> void:
+	race_active = active
+
+	if not is_instance_valid(tabs):
+		return
+
+	# Keep both tabs available, including during a race.
+	tabs.set_tab_hidden(
+		tabs.get_tab_idx_from_control(ship_page),
+		false
+	)
+	tabs.set_tab_hidden(
+		tabs.get_tab_idx_from_control(themes_page),
+		false
+	)
+
+	# Preserve the player's current tab.
+	if active and tabs.current_tab < 0:
+		tabs.current_tab = 0
+
+	_update_race_restriction_notice()
+
+
+func refresh() -> void:
+	if not is_instance_valid(tabs):
+		return
+
+	cash_label.text = "Credits: %d" % SaveManager.data.cash
+
+	var track_skin: Dictionary = SaveManager.track_skin()
+
+	equipped_label.text = "EQUIPPED: %s  |  SCENERY: %s" % [
+		str(SaveManager.ship_model().name),
+		str(track_skin.name)
+	]
+
+	# Always display the currently equipped ship when opening or refreshing
+	# the garage, regardless of the previously inspected ship.
+	selected_model_id = str(SaveManager.data.ship_model)
+
+	_refresh_ship_page()
+
+	# Scenery skins.
+	_clear_grid(track_grid)
+
+	for skin in SaveManager.TRACK_SKINS:
+		track_grid.add_child(_make_card("track", skin))
+
+	# Rebuild the preview environment and displayed ship.
+	_refresh_preview_theme()
+	_build_preview()
+
+	_restore_focus()
+
+
+## The page action uses the existing model_selected signal.
+## main.gd continues to handle the actual purchase or equip.
+func _on_ship_action_pressed() -> void:
+	if race_active:
+		return
+	var model := _current_ship_model()
+	if model.is_empty():
+		return
+
+	focused_item_id = str(model.id)
+	model_selected.emit(model)
+
+
+## Updates a customization colour and propagates it to the gameplay ship and preview.
+func _on_effect_color_changed(color: Color, key: String) -> void:
+	SaveManager.set_effect_color(key, color)
+	effect_color_changed.emit(key, color)
+
+	if is_instance_valid(preview_ship):
+		preview_ship.set_effect_color(key, color)
+
+
+func _on_effect_color_picker_closed() -> void:
+	SaveManager.save_effect_colors()
+
+
+func _on_close_pressed() -> void:
+	close_requested.emit()
+
 
 func _build_ui() -> void:
 	var background := ColorRect.new()
@@ -201,7 +278,7 @@ func _build_ui() -> void:
 	ship_page.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	ship_page.add_theme_constant_override("separation", 8)
 	tabs.add_child(ship_page)
-	
+
 	# ---------------------------------------------------------
 	# Race restriction notice.
 	# Remains visible while the ship details are scrolled.
@@ -245,7 +322,7 @@ func _build_ui() -> void:
 
 	race_restriction_notice.visible = false
 	ship_page.add_child(race_restriction_notice)
-	
+
 	var ship_scroll := ScrollContainer.new()
 	ship_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	ship_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -269,7 +346,7 @@ func _build_ui() -> void:
 	# Ship identity.
 	ship_name_label = _label("", 28)
 	ship_content.add_child(ship_name_label)
-	
+
 	var stats_legend := HBoxContainer.new()
 	stats_legend.add_theme_constant_override("separation", 16)
 
@@ -396,7 +473,7 @@ func _build_ui() -> void:
 	track_grid.add_theme_constant_override("h_separation", 10)
 	track_grid.add_theme_constant_override("v_separation", 10)
 	track_column.add_child(track_grid)
-	
+
 	# ---------------------------------------------------------
 	# Effect colour customization.
 	# ---------------------------------------------------------
@@ -440,7 +517,7 @@ func _build_ui() -> void:
 		"font_color", Color(0.65, 0.72, 0.82)
 	)
 	track_column.add_child(customization_hint)
-	
+
 	themes_page = track_scroll
 	tabs.add_child(themes_page)
 
@@ -489,6 +566,7 @@ func _build_ui() -> void:
 
 	_build_preview_world()
 
+
 ## Updates the ship page for normal garage or race-active mode.
 func _update_race_restriction_notice() -> void:
 	if is_instance_valid(race_restriction_notice):
@@ -505,12 +583,13 @@ func _update_race_restriction_notice() -> void:
 
 	if is_instance_valid(ship_page_counter):
 		ship_page_counter.visible = not race_active
-		
+
 	if is_instance_valid(ship_action_button):
 		ship_action_button.visible = not race_active
 
 	if is_instance_valid(upgrade_section):
 		upgrade_section.visible = not race_active
+
 
 ## Disables or enables all buttons inside the upgrade grid.
 func _set_upgrade_buttons_disabled(
@@ -523,32 +602,6 @@ func _set_upgrade_buttons_disabled(
 
 		_set_upgrade_buttons_disabled(child, disabled)
 
-## Updates the garage between normal and race-active modes.
-func set_race_active(active: bool) -> void:
-	race_active = active
-
-	if not is_instance_valid(tabs):
-		return
-
-	# Keep both tabs available, including during a race.
-	tabs.set_tab_hidden(
-		tabs.get_tab_idx_from_control(ship_page),
-		false
-	)
-	tabs.set_tab_hidden(
-		tabs.get_tab_idx_from_control(themes_page),
-		false
-	)
-
-	# Preserve the player's current tab.
-	if active and tabs.current_tab < 0:
-		tabs.current_tab = 0
-
-	_update_race_restriction_notice()
-
-# =============================================================
-# SHIP PRESENTATION
-# =============================================================
 
 ## Returns the currently displayed catalog entry.
 func _current_ship_model() -> Dictionary:
@@ -564,7 +617,7 @@ func _current_ship_model() -> Dictionary:
 func _show_ship_page(index: int) -> void:
 	if race_active:
 		return
-	
+
 	if SaveManager.SHIP_MODELS.is_empty():
 		return
 
@@ -621,7 +674,7 @@ func _refresh_ship_page() -> void:
 	_update_ship_stats(model)
 	_update_ship_customisation()
 	_update_ship_action(model)
-	
+
 	# Only owned ships can receive upgrades.
 	var ship_id := str(model.get("id", selected_model_id))
 	var ship_owned: bool = SaveManager.data.owned_models.has(ship_id)
@@ -743,23 +796,6 @@ func _update_ship_action(model: Dictionary) -> void:
 		ship_action_button.disabled = SaveManager.data.cash < price
 
 
-## The page action uses the existing model_selected signal.
-## main.gd continues to handle the actual purchase or equip.
-func _on_ship_action_pressed() -> void:
-	if race_active:
-		return
-	var model := _current_ship_model()
-	if model.is_empty():
-		return
-
-	focused_item_id = str(model.id)
-	model_selected.emit(model)
-
-
-# =============================================================
-# PREVIEW WORLD INITIALIZATION
-# =============================================================
-
 func _build_preview_world() -> void:
 	# Keep the environment separate so it can be rebuilt without
 	# removing the camera or preview objects.
@@ -801,10 +837,6 @@ func _refresh_preview_theme() -> void:
 
 	WorldTheme.build(preview_theme_root, track)
 
-
-# =============================================================
-# PREVIEW CONTENT
-# =============================================================
 
 func _build_preview() -> void:
 	if not is_instance_valid(preview_root):
@@ -860,10 +892,6 @@ func _build_preview() -> void:
 		)
 
 
-# =============================================================
-# PREVIEW OVERRIDES
-# =============================================================
-
 ## Returns the preview track override, or the equipped track if
 ## no preview override is active.
 func _preview_track_skin() -> Dictionary:
@@ -894,46 +922,6 @@ func _toggle_preview(kind: String, item: Dictionary) -> void:
 
 	refresh()
 
-
-# =============================================================
-# REFRESH
-# =============================================================
-
-func refresh() -> void:
-	if not is_instance_valid(tabs):
-		return
-
-	cash_label.text = "Credits: %d" % SaveManager.data.cash
-
-	var track_skin: Dictionary = SaveManager.track_skin()
-
-	equipped_label.text = "EQUIPPED: %s  |  SCENERY: %s" % [
-		str(SaveManager.ship_model().name),
-		str(track_skin.name)
-	]
-
-	# Always display the currently equipped ship when opening or refreshing
-	# the garage, regardless of the previously inspected ship.
-	selected_model_id = str(SaveManager.data.ship_model)
-
-	_refresh_ship_page()
-
-	# Scenery skins.
-	_clear_grid(track_grid)
-
-	for skin in SaveManager.TRACK_SKINS:
-		track_grid.add_child(_make_card("track", skin))
-
-	# Rebuild the preview environment and displayed ship.
-	_refresh_preview_theme()
-	_build_preview()
-
-	_restore_focus()
-
-
-# =============================================================
-# SELECTION CARDS
-# =============================================================
 
 func _make_card(kind: String, item: Dictionary) -> PanelContainer:
 	var selected: bool = (
@@ -1024,18 +1012,6 @@ func _make_card(kind: String, item: Dictionary) -> PanelContainer:
 		column.add_child(preview_button)
 
 	return card
-
-
-## Updates a customization colour and propagates it to the gameplay ship and preview.
-func _on_effect_color_changed(color: Color, key: String) -> void:
-	SaveManager.set_effect_color(key, color)
-	effect_color_changed.emit(key, color)
-
-	if is_instance_valid(preview_ship):
-		preview_ship.set_effect_color(key, color)
-	
-func _on_effect_color_picker_closed() -> void:
-	SaveManager.save_effect_colors()
 
 
 func _select_item(kind: String, item: Dictionary) -> void:
@@ -1268,10 +1244,6 @@ func _clear_grid(grid: GridContainer) -> void:
 		grid.remove_child(child)
 		child.queue_free()
 
-
-func _on_close_pressed() -> void:
-	close_requested.emit()
-	
 
 func _label(text: String, size: int) -> Label:
 	var label := Label.new()

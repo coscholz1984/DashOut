@@ -1,23 +1,24 @@
-
 class_name RaceSession
 extends RefCounted
-## Owns the mutable state and rules of the current race session.
-## Tracks run progress, speed, lives, resources, scoring and run economy.
-
-enum Mode { MENU, RUNNING, PAUSED, GAMEOVER, SUMMARY }
 
 ## Emitted when the run economy awards a cash bonus.
 ## main.gd forwards the notification to the HUD toast display.
 signal cash_toast(message: String)
+
+## Owns the mutable state and rules of the current race session.
+## Tracks run progress, speed, lives, resources, scoring and run economy.
+enum Mode { MENU, RUNNING, PAUSED, GAMEOVER, SUMMARY }
 
 ## Base speed model: throttle controls acceleration from MIN_SPEED
 ## toward MAX_SPEED, with acceleration tapering near the upper limit.
 const MIN_SPEED := 12.0           # Minimum speed at zero throttle (m/s).
 const SPEED_PER_THROTTLE := 25.0  # Speed gained per throttle unit (m/s).
 const MAX_SPEED := 110.0          # Normal maximum speed (m/s).
+
 ## Throttle value corresponding to MAX_SPEED, derived automatically
 ## from the other speed constants.
 const MAX_THROTTLE := (MAX_SPEED - MIN_SPEED) / SPEED_PER_THROTTLE
+
 ## Controls how strongly acceleration decreases near MAX_SPEED.
 const ACCEL_TAPER := 0.999
 
@@ -30,8 +31,15 @@ const OVERDRIVE_RATE := 0.0278 * 2.5  # Overdrive gain per second (m/s).
 ## Soft upper bound for overdrive speed, keeping speed-dependent
 ## world calculations within a practical range.
 const OVERDRIVE_MAX_SPEED := 1388.9  # m/s (~5000 km/h)
+
 ## Maximum overdrive bonus above the normal speed limit.
 const OVERDRIVE_MAX_BONUS := OVERDRIVE_MAX_SPEED - MAX_SPEED
+
+## Multipliers used by compute_score() for the different run achievements.
+const SCORE_PER_KMH := 15.0            # Maximum speed reached.
+const SCORE_PER_CASH := 2.0            # Cash earned during the run.
+const SCORE_PER_COLLECTION_PCT := 25.0 # Percentage of pickups collected.
+const SCORE_PER_KILL := 100.0          # Traffic ships destroyed by weapons.
 
 ## Current overdrive bonus in m/s, added to the normal speed limit.
 var overdrive_speed := 0.0
@@ -44,30 +52,31 @@ var ship_max_speed := MAX_SPEED
 var ship_acceleration := 1.0
 var ship_braking := 1.0
 var speed_per_throttle := SPEED_PER_THROTTLE
+
 var max_lives := 6
 var ammo_capacity := 30
 var shield_duration := 3.0
 var overdrive_max_bonus := OVERDRIVE_MAX_BONUS
 
-## Multipliers used by compute_score() for the different run achievements.
-const SCORE_PER_KMH := 15.0            # Maximum speed reached.
-const SCORE_PER_CASH := 2.0            # Cash earned during the run.
-const SCORE_PER_COLLECTION_PCT := 25.0 # Percentage of pickups collected.
-const SCORE_PER_KILL := 100.0          # Traffic ships destroyed by weapons.
-
 var mode: int = Mode.MENU
+
 var distance_travelled := 0.0
 var world_speed := 0.0
 var speed_kmh := 0
 var throttle := 1.0
+
 var lane := 1
 var lives := 3
 var run_cash := 0
 var ammo := 0
+
 var next_milestone := 500.0
 var speed_level := 0
+
 var fire_cooldown := 0.0
+
 var shake := 0.0
+
 var shield_until_msec := 0
 
 ## Per-run statistics used to calculate and record achievements.

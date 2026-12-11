@@ -1,27 +1,23 @@
 class_name DisplayManager
 extends Node
+
 ## Manages window mode, resolution, VSync and frame rate.
 ## Display settings are persisted by SaveManager.
 ## Resolution and window mode changes require confirmation before saving.
-
 signal display_preview_started(seconds: int)
 signal display_preview_countdown(seconds_remaining: int)
 signal display_preview_finished(kept: bool)
 
 const PREVIEW_DURATION_SECONDS := 10
-
 const WINDOWED := "windowed"
 const BORDERLESS_FULLSCREEN := "borderless_fullscreen"
-
 const FPS_LIMITS := [0, 30, 60, 120, 144, 240]
 
 var _preview_timer: Timer
 var _preview_active := false
 var _preview_seconds_remaining := 0
-
 var _previous_resolution := ""
 var _previous_window_mode := ""
-
 var _preview_resolution := ""
 var _preview_window_mode := ""
 
@@ -94,6 +90,7 @@ func apply_saved_display_settings() -> void:
 		str(SaveManager.data.window_mode)
 	)
 
+
 ## Restores the display settings that were active before the preview.
 func cancel_display_preview() -> void:
 	if not _preview_active:
@@ -108,16 +105,6 @@ func cancel_display_preview() -> void:
 
 	_preview_active = false
 	display_preview_finished.emit(false)
-
-
-func _on_preview_timer_timeout() -> void:
-	_preview_seconds_remaining -= 1
-
-	if _preview_seconds_remaining <= 0:
-		cancel_display_preview()
-		return
-
-	display_preview_countdown.emit(_preview_seconds_remaining)
 
 
 ## Applies VSync immediately and persists the setting.
@@ -138,6 +125,16 @@ func set_fps_limit(limit: int) -> void:
 
 	SaveManager.data.fps_limit = limit
 	SaveManager.persist()
+
+
+func _on_preview_timer_timeout() -> void:
+	_preview_seconds_remaining -= 1
+
+	if _preview_seconds_remaining <= 0:
+		cancel_display_preview()
+		return
+
+	display_preview_countdown.emit(_preview_seconds_remaining)
 
 
 func _apply_vsync(enabled: bool) -> void:

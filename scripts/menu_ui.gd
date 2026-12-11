@@ -1,118 +1,75 @@
-
 class_name MenuUI
 extends Node
-## Builds and manages the game's menu panels, including the main and
-## pause menus, options, high scores, help, game over and run summary.
-## Emits signals for main.gd to handle; persistent settings are
-## managed through SaveManager.
-
-## Shared minimum width of the main menu, options and high-scores
-## panels, so the three windows read as one consistent size.
-const PANEL_WIDTH := 420.0
-## Wider layout for the two-column HOW TO PLAY panel.
-const HELP_WIDTH := 900.0
-
-## Animated neon shader for the front layer of the DashOut title.
-const TITLE_SHADER: Shader = preload("res://shaders/title_gradient.gdshader")
-
-## Creates the ShaderMaterial used by the animated title label.
-static func title_material() -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = TITLE_SHADER
-	return mat
-
-## Applies the animated title material after the menu title
-## has been added to the scene tree and its layout calculated.
-func _apply_title_material_deferred() -> void:
-	await get_tree().process_frame
-
-	if not is_instance_valid(menu_title_front):
-		return
-
-	menu_title_front.material = title_material()
-
-# ------------------------------------------------------------
-# Signals
-# ------------------------------------------------------------
 
 ## Requests forwarded to main.gd for handling game state and actions.
 signal start_requested
 signal resume_requested
 signal garage_requested
 signal menu_requested
-
 signal full_shadows_requested
-
 signal quit_requested
 signal quit_race_requested
 signal reset_requested
 signal summary_menu_requested
 signal summary_play_again_requested
-
 signal resolution_selected(resolution: String)
 signal window_mode_selected(mode: String)
 signal vsync_selected(enabled: bool)
 signal fps_limit_selected(limit: int)
-
 signal display_preview_confirmed
 signal display_preview_cancelled
 
+## Builds and manages the game's menu panels, including the main and
+## pause menus, options, high scores, help, game over and run summary.
+## Emits signals for main.gd to handle; persistent settings are
+## managed through SaveManager.
+## Shared minimum width of the main menu, options and high-scores
+## panels, so the three windows read as one consistent size.
+const PANEL_WIDTH := 420.0
 
-# ------------------------------------------------------------
-# UI nodes
-# ------------------------------------------------------------
+## Wider layout for the two-column HOW TO PLAY panel.
+const HELP_WIDTH := 900.0
+
+## Animated neon shader for the front layer of the DashOut title.
+const TITLE_SHADER: Shader = preload("res://shaders/title_gradient.gdshader")
 
 var menu_layer: CanvasLayer
 var go_layer: CanvasLayer
-
 var main_menu_panel: PanelContainer
 var options_panel: PanelContainer
-
 var menu_title: Label
 ## Lit front layer of the two-layer title, carrying the sweep shader.
 var menu_title_front: Label
 ## Image logo displayed on the main menu instead of the text title.
 var menu_logo: TextureRect
-
 var game_over_label: Label
-
 var menu_start_btn: Button
 var menu_resume_btn: Button
 var menu_garage_btn: Button
-
 var full_shadows_btn: Button
-
 var options_btn: Button
 var quit_race_btn: Button
-
 var go_menu_btn: Button
-
 var music_slider: HSlider
 var sfx_slider: HSlider
-
 var music_value_label: Label
 var sfx_value_label: Label
 var resolution_select: OptionButton
 var window_mode_select: OptionButton
 var vsync_toggle: CheckButton
 var fps_limit_select: OptionButton
-
 var display_preview_dialog: ConfirmationDialog
 var options_back_btn: Button
-
 var name_edit: LineEdit
 var scores_btn: Button
 var scores_panel: PanelContainer
 var scores_list: VBoxContainer
 var scores_back_btn: Button
-
 var help_btn: Button
 var help_panel: PanelContainer
 var help_back_btn: Button
-
 var reset_data_btn: Button
 var reset_confirmation_dialog: ConfirmationDialog
-
 var summary_panel: PanelContainer
 var summary_title_label: Label
 var summary_stats_label: Label
@@ -128,12 +85,443 @@ var _title_font: FontVariation
 var _button_font: FontVariation
 
 
-# ------------------------------------------------------------
-# Initialization
-# ------------------------------------------------------------
-
 func _ready() -> void:
 	_build_ui()
+
+
+## Creates the ShaderMaterial used by the animated title label.
+static func title_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = TITLE_SHADER
+	return mat
+
+
+func show_menu(is_paused: bool) -> void:
+	menu_layer.visible = true
+	go_layer.visible = false
+
+	main_menu_panel.visible = true
+	options_panel.visible = false
+	scores_panel.visible = false
+	help_panel.visible = false
+	summary_panel.visible = false
+
+	# The logo belongs to the main menu; text titles belong
+	# to the pause menu.
+	menu_logo.visible = not is_paused
+	menu_title.visible = is_paused
+
+	if is_paused:
+		menu_title.text = "RACE PAUSED"
+		menu_title_front.text = menu_title.text
+
+		menu_title.add_theme_font_size_override("font_size", 44)
+		menu_title_front.add_theme_font_size_override(
+			"font_size", 44
+		)
+
+		menu_resume_btn.visible = true
+		quit_race_btn.visible = true
+		reset_data_btn.visible = false
+
+		menu_start_btn.visible = true
+		menu_start_btn.text = "RESTART RACE"
+
+		menu_resume_btn.grab_focus()
+
+	else:
+		menu_resume_btn.visible = false
+		quit_race_btn.visible = false
+		reset_data_btn.visible = true
+
+		menu_start_btn.visible = true
+		menu_start_btn.text = "START RACE"
+
+		menu_start_btn.grab_focus()
+
+
+func show_game_over(
+	distance: int,
+	run_cash: int,
+	best: int,
+	score: int,
+	is_record: bool
+) -> void:
+	menu_layer.visible = false
+	go_layer.visible = true
+
+	game_over_label.text = "%d m · +💵 %d · best %d m · score %d%s" % [
+		distance,
+		run_cash,
+		best,
+		score,
+		"\n🏆 NEW RECORD!" if is_record else ""
+	]
+
+	go_menu_btn.grab_focus()
+
+
+func hide_all() -> void:
+	menu_layer.visible = false
+	go_layer.visible = false
+
+
+func set_full_shadows(enabled: bool) -> void:
+	full_shadows_btn.text = "FULL SHADOWS: %s" % (
+		"ON" if enabled else "OFF"
+	)
+
+
+func is_options_open() -> bool:
+	return (
+		is_instance_valid(options_panel)
+		and options_panel.visible
+	)
+
+
+func close_options() -> void:
+	if not is_instance_valid(options_panel):
+		return
+
+	options_panel.visible = false
+	main_menu_panel.visible = true
+
+	# Persist the audio settings once, when the player leaves the panel.
+	SaveManager.persist()
+
+	if is_instance_valid(options_btn):
+		options_btn.grab_focus()
+
+
+func is_scores_open() -> bool:
+	return (
+		is_instance_valid(scores_panel)
+		and scores_panel.visible
+	)
+
+
+func close_scores() -> void:
+	if not is_instance_valid(scores_panel):
+		return
+
+	scores_panel.visible = false
+	main_menu_panel.visible = true
+
+	if is_instance_valid(scores_btn):
+		scores_btn.grab_focus()
+
+
+func refresh_scores() -> void:
+	if not is_instance_valid(scores_list):
+		return
+
+	for child in scores_list.get_children():
+		child.queue_free()
+
+	var scores: Array = SaveManager.data.highscores
+
+	if scores.is_empty():
+		var empty_note := _label(
+			"No records yet — go set one!",
+			16
+		)
+		empty_note.horizontal_alignment = (
+			HORIZONTAL_ALIGNMENT_CENTER
+		)
+		scores_list.add_child(empty_note)
+		return
+
+	for i in scores.size():
+		var entry: Dictionary = scores[i]
+		var row := (
+			"%2d. %-12s %6d pts · %5d m · %3d km/h · 💵%4d · 🎯%3d%%"
+			% [
+				i + 1,
+				str(entry.get("name", "PLAYER")),
+				int(entry.get("score", 0)),
+				int(entry.get("distance", 0)),
+				int(entry.get("top_speed", 0)),
+				int(entry.get("cash", 0)),
+				int(entry.get("collection_pct", 0))
+			]
+		)
+		var row_label := _label(row, 16)
+		scores_list.add_child(row_label)
+
+
+func add_menu_overlay(node: Control) -> void:
+	# Allows main.gd to add GarageUI to the same CanvasLayer
+	# as the main menu.
+	menu_layer.add_child(node)
+
+
+func focus_garage_button() -> void:
+	if is_instance_valid(menu_garage_btn):
+		menu_garage_btn.grab_focus()
+
+
+## Opens the confirmation dialog for a temporary display change.
+func show_display_preview(seconds: int) -> void:
+	_update_display_preview_countdown(seconds)
+	display_preview_dialog.reset_size()
+	display_preview_dialog.popup_centered()
+
+
+## Updates the countdown message in the display confirmation dialog.
+func update_display_preview_countdown(seconds_remaining: int) -> void:
+	if not is_instance_valid(display_preview_dialog):
+		return
+
+	_update_display_preview_countdown(seconds_remaining)
+
+
+## Closes the dialog after the preview has been confirmed or reverted.
+func close_display_preview() -> void:
+	if is_instance_valid(display_preview_dialog):
+		display_preview_dialog.hide()
+
+
+## End-of-run summary: congratulation, total score, run stats and
+## high score placement, plus RETURN TO MAIN MENU / PLAY AGAIN.
+func show_run_summary(
+	player_name: String,
+	score: int,
+	details: Dictionary,
+	placement: int
+) -> void:
+	menu_layer.visible = true
+	go_layer.visible = false
+	main_menu_panel.visible = false
+	options_panel.visible = false
+	scores_panel.visible = false
+	help_panel.visible = false
+	summary_panel.visible = true
+
+	if placement == 1:
+		summary_title_label.text = (
+			"Legendary run, %s! 🏆" % player_name
+		)
+	elif placement > 0:
+		summary_title_label.text = "Great run, %s!" % player_name
+	else:
+		summary_title_label.text = "Good effort, %s!" % player_name
+
+	summary_stats_label.text = (
+		"SCORE: %d\n%d m · %d km/h · 💵%d · 🎯%d%% · 🔫%d"
+		% [
+			score,
+			int(details.get("distance", 0)),
+			int(details.get("top_speed", 0)),
+			int(details.get("cash", 0)),
+			int(details.get("collection_pct", 0)),
+			int(details.get("kills", 0))
+		]
+	)
+
+	summary_bank_label.text = (
+		"💵 %d credits earned added to your account — current total: %d"
+		% [
+			int(details.get("cash", 0)),
+			int(SaveManager.data.cash)
+		]
+	)
+
+	if placement > 0:
+		summary_place_label.text = (
+			"🏆 You placed #%d on the high score list!" % placement
+		)
+	else:
+		summary_place_label.text = (
+			"Not quite enough for the high score list this time."
+		)
+
+	summary_menu_btn.grab_focus()
+
+
+## Refreshes the name field from SaveManager.
+## Ensures the displayed value reflects resets or other data changes.
+func refresh_player_name() -> void:
+	if is_instance_valid(name_edit):
+		name_edit.text = str(SaveManager.data.player_name)
+
+
+## Refreshes all options widgets from the current SaveManager data.
+## Also reapplies settings whose UI controls trigger runtime updates
+## when their values change.
+func refresh_options() -> void:
+	refresh_player_name()
+
+	if is_instance_valid(music_slider):
+		music_slider.value = int(SaveManager.data.music_volume)
+	if is_instance_valid(sfx_slider):
+		sfx_slider.value = int(SaveManager.data.sfx_volume)
+
+	if is_instance_valid(music_value_label):
+		music_value_label.text = (
+			"MUSIC VOLUME: %d%%" % int(SaveManager.data.music_volume)
+		)
+	if is_instance_valid(sfx_value_label):
+		sfx_value_label.text = (
+			"SFX VOLUME: %d%%" % int(SaveManager.data.sfx_volume)
+		)
+
+	# Resolution dropdown.
+	if is_instance_valid(resolution_select):
+		for i in resolution_select.item_count:
+			if resolution_select.get_item_text(i) == str(
+				SaveManager.data.resolution
+			):
+				resolution_select.select(i)
+				break
+
+	# Window mode dropdown.
+	if is_instance_valid(window_mode_select):
+		var selected_mode := (
+			"borderless_fullscreen"
+			if str(SaveManager.data.window_mode)
+				== "borderless_fullscreen"
+			else "windowed"
+		)
+
+		for i in window_mode_select.item_count:
+			if str(window_mode_select.get_item_metadata(i)) == selected_mode:
+				window_mode_select.select(i)
+				break
+
+	# VSync toggle.
+	if is_instance_valid(vsync_toggle):
+		vsync_toggle.set_pressed_no_signal(
+			bool(SaveManager.data.vsync)
+		)
+
+	# FPS limit dropdown.
+	if is_instance_valid(fps_limit_select):
+		for i in fps_limit_select.item_count:
+			if int(fps_limit_select.get_item_metadata(i)) == int(
+				SaveManager.data.fps_limit
+			):
+				fps_limit_select.select(i)
+				break
+
+	# Shadow-mode button label.
+	set_full_shadows(SaveManager.data.full_shadows)
+
+
+func _on_start_pressed() -> void:
+	start_requested.emit()
+
+
+func _on_resume_pressed() -> void:
+	resume_requested.emit()
+
+
+func _on_garage_pressed() -> void:
+	garage_requested.emit()
+
+
+func _on_full_shadows_pressed() -> void:
+	full_shadows_requested.emit()
+
+
+func _on_quit_pressed() -> void:
+	quit_requested.emit()
+
+
+func _on_quit_race_pressed() -> void:
+	quit_race_requested.emit()
+
+
+## Opens the confirmation dialog before resetting game data.
+func _on_reset_data_pressed() -> void:
+	reset_confirmation_dialog.popup_centered()
+
+
+## Emits the reset request only after explicit confirmation.
+func _on_reset_confirmed() -> void:
+	reset_requested.emit()
+
+
+func _on_summary_menu_pressed() -> void:
+	summary_menu_requested.emit()
+
+
+func _on_summary_play_pressed() -> void:
+	summary_play_again_requested.emit()
+
+
+func _on_menu_pressed() -> void:
+	menu_requested.emit()
+
+
+func _on_name_changed(new_text: String) -> void:
+	# Stored immediately so a crash right after renaming still
+	# credits the run to the new name; close_options() persists.
+	SaveManager.data.player_name = new_text.strip_edges()
+
+
+func _on_music_volume_changed(value: float) -> void:
+	var volume := roundi(value)
+
+	music_value_label.text = "MUSIC VOLUME: %d%%" % volume
+
+	# Update the active volume immediately; persistence is handled
+	# when the options panel closes.
+	SaveManager.data.music_volume = volume
+
+	AudioManager.set_music_volume(volume)
+
+
+func _on_sfx_volume_changed(value: float) -> void:
+	var volume := roundi(value)
+
+	sfx_value_label.text = "SFX VOLUME: %d%%" % volume
+
+	SaveManager.data.sfx_volume = volume
+
+	AudioManager.set_sfx_volume(volume)
+
+
+func _on_resolution_selected(index: int) -> void:
+	resolution_selected.emit(
+		resolution_select.get_item_text(index)
+	)
+
+
+func _on_window_mode_selected(index: int) -> void:
+	var mode: String = str(
+		window_mode_select.get_item_metadata(index)
+	)
+	window_mode_selected.emit(mode)
+
+
+func _on_vsync_toggled(enabled: bool) -> void:
+	vsync_selected.emit(enabled)
+
+
+func _on_fps_limit_selected(index: int) -> void:
+	var limit: int = int(
+		fps_limit_select.get_item_metadata(index)
+	)
+	fps_limit_selected.emit(limit)
+
+
+func _on_display_preview_confirmed() -> void:
+	display_preview_confirmed.emit()
+
+
+func _on_display_preview_cancelled() -> void:
+	display_preview_cancelled.emit()
+
+
+## Applies the animated title material after the menu title
+## has been added to the scene tree and its layout calculated.
+func _apply_title_material_deferred() -> void:
+	await get_tree().process_frame
+
+	if not is_instance_valid(menu_title_front):
+		return
+
+	menu_title_front.material = title_material()
 
 
 func _build_ui() -> void:
@@ -203,7 +591,7 @@ func _build_ui() -> void:
 	)
 	menu_title_front.add_theme_constant_override("shadow_offset_x", 2)
 	menu_title_front.add_theme_constant_override("shadow_offset_y", 2)
-	
+
 	menu_title.add_child(menu_title_front)
 	menu_title_front.set_anchors_and_offsets_preset(
 		Control.PRESET_FULL_RECT
@@ -568,7 +956,7 @@ func _build_ui() -> void:
 	)
 
 	menu_layer.add_child(display_preview_dialog)
-	
+
 	# --------------------------------------------------------
 	# Reset-data confirmation dialog.
 	# --------------------------------------------------------
@@ -855,10 +1243,6 @@ Buy every upgrade, then see how far you can break the speed record!"""
 		)
 
 
-# ------------------------------------------------------------
-# Styling and labels
-# ------------------------------------------------------------
-
 func _create_panel_style() -> StyleBoxFlat:
 	var style := StyleBoxFlat.new()
 
@@ -932,126 +1316,6 @@ func _label(text: String, size: int) -> Label:
 	return label_node
 
 
-# ------------------------------------------------------------
-# Public interface
-# ------------------------------------------------------------
-
-func show_menu(is_paused: bool) -> void:
-	menu_layer.visible = true
-	go_layer.visible = false
-
-	main_menu_panel.visible = true
-	options_panel.visible = false
-	scores_panel.visible = false
-	help_panel.visible = false
-	summary_panel.visible = false
-
-	# The logo belongs to the main menu; text titles belong
-	# to the pause menu.
-	menu_logo.visible = not is_paused
-	menu_title.visible = is_paused
-
-	if is_paused:
-		menu_title.text = "RACE PAUSED"
-		menu_title_front.text = menu_title.text
-
-		menu_title.add_theme_font_size_override("font_size", 44)
-		menu_title_front.add_theme_font_size_override(
-			"font_size", 44
-		)
-
-		menu_resume_btn.visible = true
-		quit_race_btn.visible = true
-		reset_data_btn.visible = false
-
-		menu_start_btn.visible = true
-		menu_start_btn.text = "RESTART RACE"
-
-		menu_resume_btn.grab_focus()
-
-	else:
-		menu_resume_btn.visible = false
-		quit_race_btn.visible = false
-		reset_data_btn.visible = true
-
-		menu_start_btn.visible = true
-		menu_start_btn.text = "START RACE"
-
-		menu_start_btn.grab_focus()
-
-
-
-func show_game_over(
-	distance: int,
-	run_cash: int,
-	best: int,
-	score: int,
-	is_record: bool
-) -> void:
-	menu_layer.visible = false
-	go_layer.visible = true
-
-	game_over_label.text = "%d m · +💵 %d · best %d m · score %d%s" % [
-		distance,
-		run_cash,
-		best,
-		score,
-		"\n🏆 NEW RECORD!" if is_record else ""
-	]
-
-	go_menu_btn.grab_focus()
-
-
-func hide_all() -> void:
-	menu_layer.visible = false
-	go_layer.visible = false
-
-
-func set_full_shadows(enabled: bool) -> void:
-	full_shadows_btn.text = "FULL SHADOWS: %s" % (
-		"ON" if enabled else "OFF"
-	)
-
-
-func is_options_open() -> bool:
-	return (
-		is_instance_valid(options_panel)
-		and options_panel.visible
-	)
-
-
-func close_options() -> void:
-	if not is_instance_valid(options_panel):
-		return
-
-	options_panel.visible = false
-	main_menu_panel.visible = true
-
-	# Persist the audio settings once, when the player leaves the panel.
-	SaveManager.persist()
-
-	if is_instance_valid(options_btn):
-		options_btn.grab_focus()
-
-
-func is_scores_open() -> bool:
-	return (
-		is_instance_valid(scores_panel)
-		and scores_panel.visible
-	)
-
-
-func close_scores() -> void:
-	if not is_instance_valid(scores_panel):
-		return
-
-	scores_panel.visible = false
-	main_menu_panel.visible = true
-
-	if is_instance_valid(scores_btn):
-		scores_btn.grab_focus()
-
-
 func _open_help() -> void:
 	main_menu_panel.visible = false
 	help_panel.visible = true
@@ -1064,192 +1328,11 @@ func _close_help() -> void:
 	help_btn.grab_focus()
 
 
-func refresh_scores() -> void:
-	if not is_instance_valid(scores_list):
-		return
-
-	for child in scores_list.get_children():
-		child.queue_free()
-
-	var scores: Array = SaveManager.data.highscores
-
-	if scores.is_empty():
-		var empty_note := _label(
-			"No records yet — go set one!",
-			16
-		)
-		empty_note.horizontal_alignment = (
-			HORIZONTAL_ALIGNMENT_CENTER
-		)
-		scores_list.add_child(empty_note)
-		return
-
-	for i in scores.size():
-		var entry: Dictionary = scores[i]
-		var row := (
-			"%2d. %-12s %6d pts · %5d m · %3d km/h · 💵%4d · 🎯%3d%%"
-			% [
-				i + 1,
-				str(entry.get("name", "PLAYER")),
-				int(entry.get("score", 0)),
-				int(entry.get("distance", 0)),
-				int(entry.get("top_speed", 0)),
-				int(entry.get("cash", 0)),
-				int(entry.get("collection_pct", 0))
-			]
-		)
-		var row_label := _label(row, 16)
-		scores_list.add_child(row_label)
-
-
-func add_menu_overlay(node: Control) -> void:
-	# Allows main.gd to add GarageUI to the same CanvasLayer
-	# as the main menu.
-	menu_layer.add_child(node)
-
-
-func focus_garage_button() -> void:
-	if is_instance_valid(menu_garage_btn):
-		menu_garage_btn.grab_focus()
-
-
-## Opens the confirmation dialog for a temporary display change.
-func show_display_preview(seconds: int) -> void:
-	_update_display_preview_countdown(seconds)
-	display_preview_dialog.reset_size()
-	display_preview_dialog.popup_centered()
-
-
-## Updates the countdown message in the display confirmation dialog.
-func update_display_preview_countdown(seconds_remaining: int) -> void:
-	if not is_instance_valid(display_preview_dialog):
-		return
-
-	_update_display_preview_countdown(seconds_remaining)
-
-
 func _update_display_preview_countdown(seconds_remaining: int) -> void:
 	display_preview_dialog.dialog_text = (
 		"Reverting in %d seconds..." % seconds_remaining
 	)
 
-
-## Closes the dialog after the preview has been confirmed or reverted.
-func close_display_preview() -> void:
-	if is_instance_valid(display_preview_dialog):
-		display_preview_dialog.hide()
-
-
-# ------------------------------------------------------------
-# Main menu button callbacks
-# ------------------------------------------------------------
-
-func _on_start_pressed() -> void:
-	start_requested.emit()
-
-
-func _on_resume_pressed() -> void:
-	resume_requested.emit()
-
-
-func _on_garage_pressed() -> void:
-	garage_requested.emit()
-
-
-func _on_full_shadows_pressed() -> void:
-	full_shadows_requested.emit()
-
-
-func _on_quit_pressed() -> void:
-	quit_requested.emit()
-
-
-func _on_quit_race_pressed() -> void:
-	quit_race_requested.emit()
-
-
-## Opens the confirmation dialog before resetting game data.
-func _on_reset_data_pressed() -> void:
-	reset_confirmation_dialog.popup_centered()
-
-
-## Emits the reset request only after explicit confirmation.
-func _on_reset_confirmed() -> void:
-	reset_requested.emit()
-
-
-func _on_summary_menu_pressed() -> void:
-	summary_menu_requested.emit()
-
-
-func _on_summary_play_pressed() -> void:
-	summary_play_again_requested.emit()
-
-
-## End-of-run summary: congratulation, total score, run stats and
-## high score placement, plus RETURN TO MAIN MENU / PLAY AGAIN.
-func show_run_summary(
-	player_name: String,
-	score: int,
-	details: Dictionary,
-	placement: int
-) -> void:
-	menu_layer.visible = true
-	go_layer.visible = false
-	main_menu_panel.visible = false
-	options_panel.visible = false
-	scores_panel.visible = false
-	help_panel.visible = false
-	summary_panel.visible = true
-
-	if placement == 1:
-		summary_title_label.text = (
-			"Legendary run, %s! 🏆" % player_name
-		)
-	elif placement > 0:
-		summary_title_label.text = "Great run, %s!" % player_name
-	else:
-		summary_title_label.text = "Good effort, %s!" % player_name
-
-	summary_stats_label.text = (
-		"SCORE: %d\n%d m · %d km/h · 💵%d · 🎯%d%% · 🔫%d"
-		% [
-			score,
-			int(details.get("distance", 0)),
-			int(details.get("top_speed", 0)),
-			int(details.get("cash", 0)),
-			int(details.get("collection_pct", 0)),
-			int(details.get("kills", 0))
-		]
-	)
-
-	summary_bank_label.text = (
-		"💵 %d credits earned added to your account — current total: %d"
-		% [
-			int(details.get("cash", 0)),
-			int(SaveManager.data.cash)
-		]
-	)
-
-	if placement > 0:
-		summary_place_label.text = (
-			"🏆 You placed #%d on the high score list!" % placement
-		)
-	else:
-		summary_place_label.text = (
-			"Not quite enough for the high score list this time."
-		)
-
-	summary_menu_btn.grab_focus()
-
-
-func _on_menu_pressed() -> void:
-	menu_requested.emit()
-
-
-# ------------------------------------------------------------
-# Options panel
-# ------------------------------------------------------------
 
 func _open_options() -> void:
 	main_menu_panel.visible = false
@@ -1271,132 +1354,3 @@ func _open_scores() -> void:
 
 func _close_scores() -> void:
 	close_scores()
-
-
-func _on_name_changed(new_text: String) -> void:
-	# Stored immediately so a crash right after renaming still
-	# credits the run to the new name; close_options() persists.
-	SaveManager.data.player_name = new_text.strip_edges()
-
-
-## Refreshes the name field from SaveManager.
-## Ensures the displayed value reflects resets or other data changes.
-func refresh_player_name() -> void:
-	if is_instance_valid(name_edit):
-		name_edit.text = str(SaveManager.data.player_name)
-
-
-## Refreshes all options widgets from the current SaveManager data.
-## Also reapplies settings whose UI controls trigger runtime updates
-## when their values change.
-func refresh_options() -> void:
-	refresh_player_name()
-
-	if is_instance_valid(music_slider):
-		music_slider.value = int(SaveManager.data.music_volume)
-	if is_instance_valid(sfx_slider):
-		sfx_slider.value = int(SaveManager.data.sfx_volume)
-
-	if is_instance_valid(music_value_label):
-		music_value_label.text = (
-			"MUSIC VOLUME: %d%%" % int(SaveManager.data.music_volume)
-		)
-	if is_instance_valid(sfx_value_label):
-		sfx_value_label.text = (
-			"SFX VOLUME: %d%%" % int(SaveManager.data.sfx_volume)
-		)
-
-	# Resolution dropdown.
-	if is_instance_valid(resolution_select):
-		for i in resolution_select.item_count:
-			if resolution_select.get_item_text(i) == str(
-				SaveManager.data.resolution
-			):
-				resolution_select.select(i)
-				break
-
-	# Window mode dropdown.
-	if is_instance_valid(window_mode_select):
-		var selected_mode := (
-			"borderless_fullscreen"
-			if str(SaveManager.data.window_mode)
-				== "borderless_fullscreen"
-			else "windowed"
-		)
-
-		for i in window_mode_select.item_count:
-			if str(window_mode_select.get_item_metadata(i)) == selected_mode:
-				window_mode_select.select(i)
-				break
-
-	# VSync toggle.
-	if is_instance_valid(vsync_toggle):
-		vsync_toggle.set_pressed_no_signal(
-			bool(SaveManager.data.vsync)
-		)
-
-	# FPS limit dropdown.
-	if is_instance_valid(fps_limit_select):
-		for i in fps_limit_select.item_count:
-			if int(fps_limit_select.get_item_metadata(i)) == int(
-				SaveManager.data.fps_limit
-			):
-				fps_limit_select.select(i)
-				break
-
-	# Shadow-mode button label.
-	set_full_shadows(SaveManager.data.full_shadows)
-
-
-func _on_music_volume_changed(value: float) -> void:
-	var volume := roundi(value)
-
-	music_value_label.text = "MUSIC VOLUME: %d%%" % volume
-
-	# Update the active volume immediately; persistence is handled
-	# when the options panel closes.
-	SaveManager.data.music_volume = volume
-
-	AudioManager.set_music_volume(volume)
-
-
-func _on_sfx_volume_changed(value: float) -> void:
-	var volume := roundi(value)
-
-	sfx_value_label.text = "SFX VOLUME: %d%%" % volume
-
-	SaveManager.data.sfx_volume = volume
-
-	AudioManager.set_sfx_volume(volume)
-
-
-func _on_resolution_selected(index: int) -> void:
-	resolution_selected.emit(
-		resolution_select.get_item_text(index)
-	)
-
-
-func _on_window_mode_selected(index: int) -> void:
-	var mode: String = str(
-		window_mode_select.get_item_metadata(index)
-	)
-	window_mode_selected.emit(mode)
-
-
-func _on_vsync_toggled(enabled: bool) -> void:
-	vsync_selected.emit(enabled)
-
-
-func _on_fps_limit_selected(index: int) -> void:
-	var limit: int = int(
-		fps_limit_select.get_item_metadata(index)
-	)
-	fps_limit_selected.emit(limit)
-
-
-func _on_display_preview_confirmed() -> void:
-	display_preview_confirmed.emit()
-
-
-func _on_display_preview_cancelled() -> void:
-	display_preview_cancelled.emit()

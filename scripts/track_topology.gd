@@ -1,21 +1,25 @@
-
 class_name TrackTopology
 extends RefCounted
+
 ## Distance-based road topology. Lane indices always refer to the original
 ## configured road, so surviving lanes never move when an outer lane closes.
-
 const FULL_SECTION_MIN := 100.0
 const FULL_SECTION_MAX := 160.0
+
 const NARROW_SECTION_MIN := 50.0
 const NARROW_SECTION_MAX := 80.0
+
 const TRANSITION_LENGTH := 36.0
+
 const FULL_SECTION_PROBABILITY := 2.0 / 3.0
+
 const PROFILE_SAMPLE_STEP := 6.0
 
 var base_layout: TrackLayout
+
 var _rng := RandomNumberGenerator.new()
-var _sections: Array[Dictionary] = []
 var _seed := -1
+var _sections: Array[Dictionary] = []
 
 
 func configure(layout: TrackLayout, seed: int = -1) -> void:
@@ -86,18 +90,6 @@ func get_profile(distance: float) -> Dictionary:
 
 	return _profile_from_section(current, false, 0.0)
 
-## Largest index whose "start" is <= distance (sections are sorted).
-func _find_section_index(distance: float) -> int:
-	var lo := 0
-	var hi := _sections.size() - 1
-	while lo < hi:
-		var mid := (lo + hi + 1) / 2
-		if float(_sections[mid].start) <= distance:
-			lo = mid
-		else:
-			hi = mid - 1
-	return lo
-
 
 func get_available_lane_indices(distance: float) -> Array[int]:
 	var profile := get_profile(distance)
@@ -113,6 +105,7 @@ func get_lane_center(lane_index: int) -> float:
 
 func get_lane_center_at(lane_index: int) -> float:
 	return base_layout.get_lane_center(lane_index)
+
 
 ## True only if this physical lane remains open for the complete path.
 func is_lane_open_between(lane_index: int, from_distance: float, to_distance: float) -> bool:
@@ -132,6 +125,19 @@ func is_position_on_road(distance: float, x_position: float, edge_margin: float 
 		x_position >= float(profile.left) + edge_margin
 		and x_position <= float(profile.right) - edge_margin
 	)
+
+
+## Largest index whose "start" is <= distance (sections are sorted).
+func _find_section_index(distance: float) -> int:
+	var lo := 0
+	var hi := _sections.size() - 1
+	while lo < hi:
+		var mid := (lo + hi + 1) / 2
+		if float(_sections[mid].start) <= distance:
+			lo = mid
+		else:
+			hi = mid - 1
+	return lo
 
 
 func _generate_until(target_distance: float) -> void:

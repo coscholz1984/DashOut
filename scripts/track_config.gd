@@ -1,15 +1,16 @@
-
 class_name TrackConfig
 extends Resource
+
 ## Authoritative, serializable parameters for the playable road.
 ## Boundaries are world-space X coordinates; they need not be symmetric.
-
 @export var road_left: float = -4.5
 @export var road_right: float = 4.5
+
 @export_range(1, 8, 1) var lane_count: int = 3
 
 @export var shoulder_width: float = 2.0
 @export var shoulder_gap: float = 0.0
+
 @export var scenery_margin_left: float = 2.0
 @export var scenery_margin_right: float = 2.0
 
@@ -19,6 +20,7 @@ extends Resource
 ## Multiplier for the number of buildings in each city layer.
 ## 1.0 is the normal density; 1.5 creates 50% more buildings.
 @export_range(0.5, 2.5, 0.05) var building_density: float = 1.25
+
 
 func validate_config() -> void:
 	road_left = minf(road_left, road_right - 0.5)

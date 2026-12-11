@@ -1,13 +1,13 @@
-
 class_name Primitives
 extends Object
+
 ## Shared factory for procedural meshes, materials and visual effects.
 ## Used by the game's world, ships, pickups and projectiles.
-
 const BLOB_SHADER: Shader = preload("res://shaders/blob_shadow.gdshader")
 const SHELL_SHADER: Shader = preload("res://shaders/energy_shell.gdshader")
 const WAVE_SHADER: Shader = preload("res://shaders/plasma_wave.gdshader")
 const BOLT_SHADER: Shader = preload("res://shaders/plasma_bolt.gdshader")
+
 
 ## Creates a StandardMaterial3D with optional metallic, emission
 ## and transparency properties.
@@ -26,6 +26,7 @@ static func mat(color: Color, metal := 0.0, rough := 1.0,
 		m.albedo_color = Color(color.r, color.g, color.b, opacity)
 	return m
 
+
 ## Creates a StandardMaterial3D with optional emission and rim glow.
 ## Retains the standard lighting and shadow behaviour of mat().
 ## The rim effect is enabled when rim_color has a non-zero alpha.
@@ -40,6 +41,7 @@ static func glow_mat(color: Color, metal := 0.0, rough := 1.0,
 		m.rim = rim_energy
 		m.rim_tint = 1.0
 	return m
+
 
 static func box(size: Vector3, m: Material, pos: Vector3, parent: Node,
 		ry := 0.0, rz := 0.0, rx := 0.0, cast := false) -> MeshInstance3D:
@@ -57,6 +59,7 @@ static func box(size: Vector3, m: Material, pos: Vector3, parent: Node,
 	)
 	parent.add_child(mi)
 	return mi
+
 
 static func cyl(radii: Vector2, h: float, m: Material, pos: Vector3,
 		parent: Node, rx := 0.0, cast := false) -> MeshInstance3D:
@@ -77,6 +80,7 @@ static func cyl(radii: Vector2, h: float, m: Material, pos: Vector3,
 	parent.add_child(mi)
 	return mi
 
+
 static func sphere(r: float, m: Material, pos: Vector3, parent: Node) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	var sm := SphereMesh.new()
@@ -87,6 +91,7 @@ static func sphere(r: float, m: Material, pos: Vector3, parent: Node) -> MeshIns
 	mi.position = pos
 	parent.add_child(mi)
 	return mi
+
 
 ## Creates a soft radial shadow beneath an object.
 ##
@@ -117,6 +122,7 @@ static func shadow_blob(
 	parent.add_child(blob)
 	return blob
 
+
 ## Applies the selected shadow mode to an entity.
 ##
 ## Full shadows enables real shadow casting on the entity's meshes
@@ -145,6 +151,7 @@ static func apply_shadow_mode(root: Node3D, full_shadows: bool) -> void:
 	var blob := root.find_child("BlobShadow", true, false)
 	if blob is GeometryInstance3D:
 		(blob as GeometryInstance3D).visible = not full_shadows
+
 
 ## Creates a translucent energy shell around a model.
 ##
@@ -204,6 +211,7 @@ static func set_shell_ripple(
 	if mat != null:
 		mat.set_shader_parameter("ripple", clampf(value, 0.0, 1.0))
 
+
 ## Creates the plasma projectile used by SUPER SHOT.
 ##
 ## Unlike the energy shell, this shader produces a visible,
@@ -236,6 +244,7 @@ static func plasma_wave(parent: Node, pos: Vector3) -> MeshInstance3D:
 	wave.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(wave)
 	return wave
+
 
 ## Creates the projectile used by the normal blaster.
 ##

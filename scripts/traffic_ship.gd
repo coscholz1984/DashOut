@@ -1,10 +1,9 @@
-
 class_name TrafficShip
 extends Node3D
+
 ## Builds traffic ships using imported models, with a procedural
 ## shuttle-pod fallback when an imported model is unavailable.
 ## Handles model orientation, lighting, shadows and exhaust effects.
-
 ## Imported traffic models, selected randomly for each spawn.
 ## Their authored materials and colours are preserved.
 const TRAFFIC_MODEL_PATHS := [
@@ -31,6 +30,7 @@ const TRAFFIC_MODEL_ROTATIONS := [
 	Vector3.ZERO,
 	Vector3.ZERO,
 ]
+
 const TRAFFIC_MODEL_LIFT := 1.0
 
 ## Local light settings for imported traffic hulls.
@@ -49,12 +49,14 @@ const TRAFFIC_FLAME_ANCHORS_X := [
 	[0.0],
 	[-0.3, 0.3],
 ]
+
 const TRAFFIC_FLAME_Y := [
 	0.95,
 	1.00,
 	1.00,
 	1.10,
 ]
+
 const TRAFFIC_FLAME_Z := [
 	1.00,
 	0.75,
@@ -76,13 +78,18 @@ const TRAFFIC_FLAME_SIZES := [
 const TRAFFIC_FLAME_INTENSITY := 0.6
 
 var skin: Dictionary
+
 var oncoming := false
+
 var rel := 0.0
+
 ## Exhaust flame instances, animated in _process().
 var flames: Array[MeshInstance3D] = []
+
 ## Exhaust anchor coordinates for the selected model.
 var flame_z := 0.0
 var flame_y := 0.0
+
 ## Exhaust size multiplier for the selected model.
 var flame_size := 1.0
 
@@ -96,10 +103,12 @@ var collision_center := Vector2.ZERO
 var collision_half_width := 0.0
 var collision_half_length := 0.0
 
+
 func _init(craft_skin: Dictionary, is_oncoming: bool, relative_speed: float) -> void:
 	skin = craft_skin
 	oncoming = is_oncoming
 	rel = relative_speed
+
 
 func _ready() -> void:
 	# Prefer an imported model; use the procedural pod if unavailable.
@@ -134,6 +143,64 @@ func _ready() -> void:
 	# phase-dependent hover offset. This prevents it from clipping
 	# below the road surface.
 	blob.position.y = 0.175 - position.y
+
+
+## Animates the imported hull's exhaust flames using random flicker.
+## Flame growth is compensated so the inner edge remains anchored
+## at the exhaust outlet.
+func _process(_delta: float) -> void:
+	if flames.is_empty():
+		return
+	var intensity := TRAFFIC_FLAME_INTENSITY
+	for fl in flames:
+		var flick := 0.5 + randf() * 0.7
+		fl.scale = Vector3(
+			0.4 + intensity * 0.5 * flick,
+			0.4 + intensity * 0.5 * flick,
+			1.0 + intensity * 1.6 * flick
+		) * flame_size
+		# Keep the inner edge anchored at the exhaust outlet.
+		fl.position.z = -flame_z + 0.14 * flame_size * (1.0 - fl.scale.z)
+		# Update emission intensity to match the current flicker.
+		(
+			fl.material_override as ShaderMaterial
+		).set_shader_parameter(
+			"intensity", 1.2 + intensity * 2.4 * flick
+		)
+
+
+## Returns the current collision footprint as a world-space X/Z rectangle.
+## The TrafficShip root transform accounts for its position and orientation.
+func get_collision_rect() -> Rect2:
+	var frame := global_transform
+	var center := Vector3(
+		collision_center.x, 0.0, collision_center.y
+	)
+
+	var corners := [
+		Vector3(-collision_half_width, 0.0, -collision_half_length),
+		Vector3( collision_half_width, 0.0, -collision_half_length),
+		Vector3(-collision_half_width, 0.0,  collision_half_length),
+		Vector3( collision_half_width, 0.0,  collision_half_length)
+	]
+
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+
+	for corner in corners:
+		var world_corner: Vector3 = frame * (center + corner)
+
+		min_x = minf(min_x, world_corner.x)
+		max_x = maxf(max_x, world_corner.x)
+		min_z = minf(min_z, world_corner.z)
+		max_z = maxf(max_z, world_corner.z)
+
+	return Rect2(
+		Vector2(min_x, min_z),
+		Vector2(max_x - min_x, max_z - min_z)
+	)
 
 
 ## Calculates the collision footprint from the completed hull geometry.
@@ -190,40 +257,6 @@ func _calculate_collision_bounds(hull_root: Node3D) -> void:
 	)
 	collision_half_width = (max_x - min_x) * 0.5
 	collision_half_length = (max_z - min_z) * 0.5
-
-
-## Returns the current collision footprint as a world-space X/Z rectangle.
-## The TrafficShip root transform accounts for its position and orientation.
-func get_collision_rect() -> Rect2:
-	var frame := global_transform
-	var center := Vector3(
-		collision_center.x, 0.0, collision_center.y
-	)
-
-	var corners := [
-		Vector3(-collision_half_width, 0.0, -collision_half_length),
-		Vector3( collision_half_width, 0.0, -collision_half_length),
-		Vector3(-collision_half_width, 0.0,  collision_half_length),
-		Vector3( collision_half_width, 0.0,  collision_half_length)
-	]
-
-	var min_x := INF
-	var max_x := -INF
-	var min_z := INF
-	var max_z := -INF
-
-	for corner in corners:
-		var world_corner: Vector3 = frame * (center + corner)
-
-		min_x = minf(min_x, world_corner.x)
-		max_x = maxf(max_x, world_corner.x)
-		min_z = minf(min_z, world_corner.z)
-		max_z = maxf(max_z, world_corner.z)
-
-	return Rect2(
-		Vector2(min_x, min_z),
-		Vector2(max_x - min_x, max_z - min_z)
-	)
 
 
 ## Loads a randomly selected imported traffic model.
@@ -300,30 +333,6 @@ func _add_engine_flames(index: int) -> void:
 		)
 		fl.scale = Vector3(0.5, 0.5, 1.4) * flame_size
 		flames.append(fl)
-
-
-## Animates the imported hull's exhaust flames using random flicker.
-## Flame growth is compensated so the inner edge remains anchored
-## at the exhaust outlet.
-func _process(_delta: float) -> void:
-	if flames.is_empty():
-		return
-	var intensity := TRAFFIC_FLAME_INTENSITY
-	for fl in flames:
-		var flick := 0.5 + randf() * 0.7
-		fl.scale = Vector3(
-			0.4 + intensity * 0.5 * flick,
-			0.4 + intensity * 0.5 * flick,
-			1.0 + intensity * 1.6 * flick
-		) * flame_size
-		# Keep the inner edge anchored at the exhaust outlet.
-		fl.position.z = -flame_z + 0.14 * flame_size * (1.0 - fl.scale.z)
-		# Update emission intensity to match the current flicker.
-		(
-			fl.material_override as ShaderMaterial
-		).set_shader_parameter(
-			"intensity", 1.2 + intensity * 2.4 * flick
-		)
 
 
 ## Builds the original procedural shuttle-pod fallback.

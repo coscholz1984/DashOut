@@ -1,11 +1,11 @@
-
 class_name RoadMesh
 extends Node3D
+
 ## Builds and recycles road chunks.
 ## Each cross-section samples TrackTopology so road tapers remain
 ## continuous across chunk boundaries.
-
 const CHUNK_LEN := 24.0
+
 ## Number of visible road chunks.
 ## The total coverage should extend far enough into the fog to hide
 ## newly recycled chunks at the horizon.
@@ -20,11 +20,27 @@ const SHOULDER_CURB_HEIGHT := 0.12
 
 var layout: TrackLayout
 var segment_manager: TrackTopology
+
 var body_mat: Material
 var line_mat: Material
 var grass_mat: Material
+
 var chunks: Array[Node3D] = []
+
 var scroll_z := 0.0
+
+
+func _ready() -> void:
+	if layout == null:
+		layout = TrackLayout.new(TrackConfig.new())
+	_update_theme()
+	if chunks.is_empty():
+		for i in NUM_CHUNKS:
+			var chunk := Node3D.new()
+			chunk.name = "RoadChunk_%02d" % i
+			add_child(chunk)
+			chunks.append(chunk)
+	update_scroll(0.0, true)
 
 
 func configure(road_layout: TrackLayout, road_segments: TrackTopology = null) -> void:
@@ -42,19 +58,6 @@ func set_segment_manager(road_segments: TrackTopology) -> void:
 	_rebuild_chunks()
 
 
-func _ready() -> void:
-	if layout == null:
-		layout = TrackLayout.new(TrackConfig.new())
-	_update_theme()
-	if chunks.is_empty():
-		for i in NUM_CHUNKS:
-			var chunk := Node3D.new()
-			chunk.name = "RoadChunk_%02d" % i
-			add_child(chunk)
-			chunks.append(chunk)
-	update_scroll(0.0, true)
-
-
 func set_road_configuration(
 	road_layout: TrackLayout,
 	road_segments: TrackTopology
@@ -62,6 +65,26 @@ func set_road_configuration(
 	layout = road_layout
 	segment_manager = road_segments
 	_rebuild_chunks()
+
+
+func update_scroll(distance: float, force_rebuild: bool = false) -> void:
+	var distance_chunk_index := int(floor(distance / CHUNK_LEN))
+
+	for i in range(chunks.size()):
+		var chunk := chunks[i]
+
+		# Assign a stable absolute index to this recycled chunk.
+		var chunk_index := distance_chunk_index + i - 1
+		var absolute_center := float(chunk_index) * CHUNK_LEN
+
+		# Position the chunk relative to the player.
+		chunk.position.z = distance - absolute_center
+
+		if force_rebuild or int(chunk.get_meta("built_chunk_index", -2147483648)) != chunk_index:
+			_build_chunk(chunk, absolute_center)
+			chunk.set_meta("built_chunk_index", chunk_index)
+
+	scroll_z = fposmod(distance, CHUNK_LEN)
 
 
 func _update_theme() -> void:
@@ -155,26 +178,6 @@ func _rebuild_chunks() -> void:
 	for chunk in chunks:
 		chunk.set_meta("built_chunk_index", -2147483648)
 	update_scroll(0.0, true)
-
-
-func update_scroll(distance: float, force_rebuild: bool = false) -> void:
-	var distance_chunk_index := int(floor(distance / CHUNK_LEN))
-
-	for i in range(chunks.size()):
-		var chunk := chunks[i]
-
-		# Assign a stable absolute index to this recycled chunk.
-		var chunk_index := distance_chunk_index + i - 1
-		var absolute_center := float(chunk_index) * CHUNK_LEN
-
-		# Position the chunk relative to the player.
-		chunk.position.z = distance - absolute_center
-
-		if force_rebuild or int(chunk.get_meta("built_chunk_index", -2147483648)) != chunk_index:
-			_build_chunk(chunk, absolute_center)
-			chunk.set_meta("built_chunk_index", chunk_index)
-
-	scroll_z = fposmod(distance, CHUNK_LEN)
 
 
 func _build_chunk(parent: Node3D, absolute_center: float) -> void:

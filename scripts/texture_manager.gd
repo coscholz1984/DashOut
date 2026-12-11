@@ -1,11 +1,11 @@
-
 class_name TextureManager
 extends Object
+
 ## Loads optional external PBR textures and creates textured materials.
 ## Missing textures generate a warning and fall back to plain materials,
 ## allowing the game to run without the texture library.
-
 const BASE_DIR := "res://textures/"
+
 
 ## Loads a texture from BASE_DIR, returning null if it is unavailable.
 ## Missing files generate a warning.

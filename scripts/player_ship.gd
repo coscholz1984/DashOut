@@ -1,31 +1,17 @@
-
 class_name PlayerShip
 extends Node3D
-## The player craft — a procedurally generated ship (classic) or an 
-## imported external model, selected in the garage's SHIP MODELS tab. 
 
-var skin: Dictionary
-var preview_mode := false
-var hull := Node3D.new()
-var flames: Array[MeshInstance3D] = []
-## Current exhaust intensity (0..1), updated by update_craft().
-## The flicker animation reads this independently, so flames keep
-## animating while the race is paused and in the garage preview.
-var flame_intensity := 0.0
-var trails: Array[MeshInstance3D] = []
-var puffs: Array[Dictionary] = []
-var last_spawn := 0.0
-var target_x := 0.0
-## Smoothed lane-change roll, animated independently of lane movement.
-var bank := 0.0
 ## Controls the geometry of lane-change banking.
 ## The ship rotates around a pivot below its belly, while BANK_LIFT
 ## raises it during the turn to keep the wingtips clear of the road.
 const ROLL_PIVOT_Y := -0.1
+
 const BANK_LIFT := 0.3
+
 ## Overall opacity of the exhaust flame body.
 ## Lower values make the flame more transparent.
 const FLAME_OPACITY := 0.55
+
 ## Directional exhaust shader shared by player and traffic flames.
 ##
 ## Shapes the stretched sphere into a soft jet with a colour gradient
@@ -38,22 +24,93 @@ const FLAME_OPACITY := 0.55
 ## and opacity are supplied by the owning ship.
 const FLAME_SHADER: Shader = preload("res://shaders/ship_flame.gdshader")
 
-## Creates a flame material using the shared exhaust shader.
-## Each ship gets its own material instance so its exhaust animation
-## remains independent of other ships.
-static func flame_material(
-		op: float,
-		flame_color := Color(0.25, 0.5, 1.0),
-		overdrive_color := Color(0.66, 0.33, 0.97)
-) -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = FLAME_SHADER
-	mat.set_shader_parameter("opacity", op)
-	mat.set_shader_parameter("radius", 0.14)
-	mat.set_shader_parameter("flame_color", flame_color)
-	mat.set_shader_parameter("overdrive_color", overdrive_color)
-	return mat
+## Imported Slimline racer.
+## Uses its own materials and textures, with the selected body colour
+## applied as an albedo tint.
+## Falls back to the classic procedural hull if the model is unavailable.
+const SLIM_MODEL_PATH := "res://models/player_slim.glb"
+## Scale correction for the imported model.
+const SLIM_MODEL_SCALE := Vector3.ONE * 0.6
+const SLIM_MODEL_ROTATION := Vector3.ZERO
+const SLIM_MODEL_LIFT := 0.0
 
+## Local light for the imported hull.
+## A dedicated render layer restricts illumination to the ship's
+## own meshes, preventing light spill onto the road and other objects.
+const HULL_LIGHT_RANGE := 4.5
+const HULL_LIGHT_ENERGY := 1.6
+## Render layer shared by the hull meshes and their local light.
+const HULL_LIGHT_LAYER := 21
+## Local position of the hull light, adjusted for the ship's
+## orientation so its world-space direction matches the scene lighting.
+const HULL_LIGHT_OFFSET := Vector3(-0.7, 2.0, 1.2)
+
+## Emission strengths for overdrive and gunfire effects on imported
+## hull materials. Kept deliberately subtle to preserve texture detail.
+const IMPORT_OVERDRIVE_GLOW := 0.1
+const IMPORT_FLASH_GLOW := 0.45
+
+## Additive transparent shell around the ship hull.
+## Each hull mesh receives a slightly enlarged duplicate using a
+## shared Fresnel shader, producing a glow along the silhouette.
+##
+## The shell's intensity follows the overdrive level, with an
+## additional contribution from gunfire flashes. It remains
+## effectively invisible during normal driving.
+const GLASS_SKIN_SCALE := 1.06
+const GLASS_SKIN_COLOR := Color(0.65, 0.3, 1.0)
+const GLASS_SKIN_SHADER: Shader = preload("res://shaders/ship_glass_skin.gdshader")
+
+## Gradient shader for the wingtip light-lanes.
+## The glow starts at the wingtip and fades toward the rear of the
+## streak. Its colour blends from blue to purple during overdrive.
+##
+## Intensity is animated at runtime to create a subtle flicker.
+## Additive blending preserves the emissive appearance.
+const TRAIL_SHADER: Shader = preload("res://shaders/ship_trail.gdshader")
+
+## Imported Dispatcher cruiser.
+const DISPATCHER_MODEL_PATH := "res://models/Dispatcher.glb"
+const DISPATCHER_MODEL_SCALE := Vector3.ONE * 0.45
+const DISPATCHER_MODEL_ROTATION := Vector3.ZERO
+const DISPATCHER_MODEL_LIFT := 0.6
+
+## Imported Striker interceptor.
+const STRIKER_MODEL_PATH := "res://models/Striker.glb"
+const STRIKER_MODEL_SCALE := Vector3.ONE * 0.5
+const STRIKER_MODEL_ROTATION := Vector3.ZERO
+const STRIKER_MODEL_LIFT := 0.6
+
+## Imported Argon model.
+const ARGON_MODEL_PATH := "res://models/Argon.glb"
+const ARGON_MODEL_SCALE := Vector3.ONE * 0.28
+const ARGON_MODEL_ROTATION := Vector3.ZERO
+const ARGON_MODEL_LIFT := 0.5
+
+## Minimum exhaust flicker intensity at zero speed.
+## Allows flames to remain animated while the ship is stationary.
+const FLAME_IDLE_FLICKER := 0.25
+
+## The player craft — a procedurally generated ship (classic) or an
+## imported external model, selected in the garage's SHIP MODELS tab.
+var skin: Dictionary
+
+var preview_mode := false
+var hull := Node3D.new()
+var flames: Array[MeshInstance3D] = []
+
+## Current exhaust intensity (0..1), updated by update_craft().
+## The flicker animation reads this independently, so flames keep
+## animating while the race is paused and in the garage preview.
+var flame_intensity := 0.0
+
+var trails: Array[MeshInstance3D] = []
+var puffs: Array[Dictionary] = []
+var last_spawn := 0.0
+var target_x := 0.0
+
+## Smoothed lane-change roll, animated independently of lane movement.
+var bank := 0.0
 var trail_x := 0.0  # Smoothed horizontal position of the wing light-lanes.
 
 ## Dynamic hull materials driven by update_craft().
@@ -96,6 +153,11 @@ var collision_center := Vector2.ZERO
 var collision_half_width := 0.0
 var collision_half_length := 0.0
 
+## Shared material for all glass-skin meshes.
+## A common intensity keeps the entire shell synchronized.
+var glass_material: ShaderMaterial
+
+
 func _init(craft_skin: Dictionary, as_preview: bool = false) -> void:
 	skin = craft_skin
 	preview_mode = as_preview
@@ -107,6 +169,7 @@ func _init(craft_skin: Dictionary, as_preview: bool = false) -> void:
 	# Load the player's selected exhaust and overdrive colours.
 	effect_flame = SaveManager.effect_color("effect_flame")
 	effect_overdrive = SaveManager.effect_color("effect_overdrive")
+
 
 func _ready() -> void:
 	hull.rotation.y = PI
@@ -135,7 +198,7 @@ func _ready() -> void:
 	# Measure the completed hull before adding glass and race effects.
 	_calculate_collision_bounds()
 	_add_glass_skin(hull)
-	
+
 	# Wrap only the completed hull. Engine and race effects are
 	# added afterwards and remain outside the glass skin.
 	_add_glass_skin(hull)
@@ -147,6 +210,212 @@ func _ready() -> void:
 
 	_build_engine_effects()
 	_build_race_effects()
+
+
+## Animates the exhaust flames continuously, including while paused
+## or in the garage preview.
+## flame_intensity controls the transition between idle and
+## speed-dependent flicker.
+func _process(_delta: float) -> void:
+	for i in flames.size():
+		var fl := flames[i]
+		var engine_position := engine_flame_positions[i]
+
+		# Randomize the flame size while preserving a minimum idle flicker.
+		var flick := 0.5 + randf() * 0.7
+		var fi := FLAME_IDLE_FLICKER + flame_intensity * (1.0 - FLAME_IDLE_FLICKER)
+
+		fl.scale = Vector3(
+			0.4 + fi * 0.5 * flick,
+			0.4 + fi * 0.5 * flick,
+			1.0 + fi * 1.6 * flick
+		)
+
+		# Keep the flame's inner edge anchored at its individual engine outlet.
+		fl.position.z = -engine_position.z + 0.14 * (1.0 - fl.scale.z)
+
+		(fl.material_override as ShaderMaterial).set_shader_parameter(
+			"intensity", 1.2 + fi * 2.4 * flick
+		)
+
+		# Blend the exhaust colour toward purple during overdrive.
+		(fl.material_override as ShaderMaterial).set_shader_parameter(
+			"overdrive", fx_overdrive
+		)
+
+
+func _exit_tree() -> void:
+	# Smoke puffs are parented to the world rather than the ship,
+	# so free them explicitly when the ship is removed.
+	for puff in puffs:
+		var mesh := puff.get("mesh") as Node3D
+		if is_instance_valid(mesh):
+			mesh.queue_free()
+
+
+## Creates a flame material using the shared exhaust shader.
+## Each ship gets its own material instance so its exhaust animation
+## remains independent of other ships.
+static func flame_material(
+		op: float,
+		flame_color := Color(0.25, 0.5, 1.0),
+		overdrive_color := Color(0.66, 0.33, 0.97)
+) -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = FLAME_SHADER
+	mat.set_shader_parameter("opacity", op)
+	mat.set_shader_parameter("radius", 0.14)
+	mat.set_shader_parameter("flame_color", flame_color)
+	mat.set_shader_parameter("overdrive_color", overdrive_color)
+	return mat
+
+
+## Returns the ship's current collision footprint as a world-space
+## X/Z rectangle. The hull transform accounts for steering and banking.
+func get_collision_rect() -> Rect2:
+	var frame := hull.global_transform
+	var center := Vector3(collision_center.x, 0.0, collision_center.y)
+
+	var corners := [
+		Vector3(-collision_half_width, 0.0, -collision_half_length),
+		Vector3( collision_half_width, 0.0, -collision_half_length),
+		Vector3(-collision_half_width, 0.0,  collision_half_length),
+		Vector3( collision_half_width, 0.0,  collision_half_length)
+	]
+
+	var min_x := INF
+	var max_x := -INF
+	var min_z := INF
+	var max_z := -INF
+
+	for corner in corners:
+		var world_corner: Vector3 = frame * (center + corner)
+
+		min_x = minf(min_x, world_corner.x)
+		max_x = maxf(max_x, world_corner.x)
+		min_z = minf(min_z, world_corner.z)
+		max_z = maxf(max_z, world_corner.z)
+
+	return Rect2(
+		Vector2(min_x, min_z),
+		Vector2(max_x - min_x, max_z - min_z)
+	)
+
+
+static func trail_material() -> ShaderMaterial:
+	var mat := ShaderMaterial.new()
+	mat.shader = TRAIL_SHADER
+	return mat
+
+
+## Updates a selected effect colour on the existing ship materials.
+## This allows garage customisation to affect the active ship immediately.
+func set_effect_color(key: String, color: Color) -> void:
+	match key:
+		"effect_flame":
+			effect_flame = color
+
+			for flame in flames:
+				var material := flame.material_override as ShaderMaterial
+				if material:
+					material.set_shader_parameter("flame_color", color)
+
+
+## Updates ship movement, animation and runtime visual effects.
+## Set effects_enabled to false for menu and preview updates, which
+## preserves the idle animation without spawning race-only effects.
+func update_craft(
+	delta: float,
+	kmh: float,
+	speed: float,
+	effects_enabled: bool = true
+) -> void:
+	# Smooth horizontal movement and orient the hull toward its target lane.
+	position.x += (target_x - position.x) * minf(1.0, delta * 9.0)
+	hull.rotation.y = PI - (target_x - position.x) * 0.12
+	# Hover bob.
+	var t := Time.get_ticks_msec() / 1000.0
+	# Apply a smooth banking roll during lane changes.
+	# The hull rotates around its lower pivot, with additional lift
+	# to keep the lower wingtip clear of the road.
+	var bob := sin(t * 3.1) * 0.06
+	bank += ((target_x - position.x) * 0.4 - bank) * minf(1.0, delta * 5.0)
+	var roll := sin(t * 2.1) * 0.015 + bank
+	var arm := bob - ROLL_PIVOT_Y
+	hull.rotation.z = roll
+	hull.position = Vector3(
+		-arm * sin(roll),
+		ROLL_PIVOT_Y + arm * cos(roll) + absf(bank) * BANK_LIFT,
+		0.0
+	)
+	# Update exhaust intensity from the current speed.
+	# Actual flame flickering continues independently in _process().
+	flame_intensity = minf(1.0, kmh / 90.0)
+	var intensity := flame_intensity
+	# Update the dynamic hull effects from speed, overdrive and gunfire.
+	# Speed is normalized to the normal maximum speed.
+	fx_flash = maxf(0.0, fx_flash - delta * 2.5)
+	var fx_speed := clampf(kmh / (RaceSession.MAX_SPEED * 3.6), 0.0, 1.0)
+	for fx in fx_materials:
+		fx.set_shader_parameter("speed", fx_speed)
+		fx.set_shader_parameter("overdrive", fx_overdrive)
+		fx.set_shader_parameter("flash", fx_flash)
+	# Drive imported hull emission from overdrive and gunfire.
+	# Unlike the procedural hull shader, imported materials do not
+	# use a speed-dependent brightness effect.
+	var import_glow := (
+		fx_overdrive * IMPORT_OVERDRIVE_GLOW
+		+ fx_flash * IMPORT_FLASH_GLOW
+	)
+	for im in import_materials:
+		im.emission_energy_multiplier = import_glow
+	# Fade the glass overdrive skin in with overdrive and gunfire.
+	if glass_material != null:
+		glass_material.set_shader_parameter(
+			"intensity", clampf(fx_overdrive + fx_flash * 0.3, 0.0, 1.0)
+		)
+	# Smooth the light-lane origin so the trails sweep behind the ship
+	# during lane changes.
+	trail_x += (position.x - trail_x) * minf(1.0, delta * 6.0)
+	var sweep := position.x - trail_x
+	for tr in trails:
+		tr.visible = effects_enabled
+		if not effects_enabled:
+			continue
+		var sz := 0.8 + intensity * 1.8
+		tr.scale.z = sz
+		# Keep the near end of the streak anchored at the wingtip
+		# as its length changes.
+		tr.position.z = 1.5 + 0.7 * sz
+		# Update the trail's flicker brightness and overdrive colour.
+		var tm := tr.material_override as ShaderMaterial
+		tm.set_shader_parameter("intensity", 0.8 + intensity * 1.6)
+		tm.set_shader_parameter("overdrive", fx_overdrive)
+		tr.position.x = (tr.get_meta("wx") as float) - sweep
+		tr.rotation.y = -clampf(sweep * 0.28, -0.5, 0.5)
+	# Spawn smoke puffs during active race updates.
+	if effects_enabled:
+		var interval := maxf(0.045, 0.22 - kmh * 0.0018)
+		last_spawn += delta
+		if last_spawn > interval:
+			last_spawn = 0.0
+			for p in puffs:
+				if p.t < 0.0:
+					p.t = 0.0
+					p.mesh.visible = true
+					p.mesh.position = Vector3(position.x + (0.38 if randf() < 0.5 else -0.38), position.y + 0.32, position.z + 2.3)
+					break
+	for p in puffs:
+		if p.t < 0.0: continue
+		p.t += delta
+		p.mesh.position.z += (speed * 0.55 + 14.0) * delta
+		p.mesh.position.y += delta * 0.55
+		p.mesh.scale = Vector3.ONE * (0.25 + p.t * 1.1)
+		(p.mesh.material_override as StandardMaterial3D).albedo_color.a = maxf(0.0, 0.45 * (1.0 - p.t / 0.7))
+		if p.t > 0.7:
+			p.t = -1.0
+			p.mesh.visible = false
+
 
 ## Calculates the ship's collision footprint from its completed hull.
 ##
@@ -192,79 +461,6 @@ func _calculate_collision_bounds() -> void:
 	collision_half_length = (max_z - min_z) * 0.5
 
 
-## Returns the ship's current collision footprint as a world-space
-## X/Z rectangle. The hull transform accounts for steering and banking.
-func get_collision_rect() -> Rect2:
-	var frame := hull.global_transform
-	var center := Vector3(collision_center.x, 0.0, collision_center.y)
-
-	var corners := [
-		Vector3(-collision_half_width, 0.0, -collision_half_length),
-		Vector3( collision_half_width, 0.0, -collision_half_length),
-		Vector3(-collision_half_width, 0.0,  collision_half_length),
-		Vector3( collision_half_width, 0.0,  collision_half_length)
-	]
-
-	var min_x := INF
-	var max_x := -INF
-	var min_z := INF
-	var max_z := -INF
-
-	for corner in corners:
-		var world_corner: Vector3 = frame * (center + corner)
-
-		min_x = minf(min_x, world_corner.x)
-		max_x = maxf(max_x, world_corner.x)
-		min_z = minf(min_z, world_corner.z)
-		max_z = maxf(max_z, world_corner.z)
-
-	return Rect2(
-		Vector2(min_x, min_z),
-		Vector2(max_x - min_x, max_z - min_z)
-	)
-
-## Imported Slimline racer.
-## Uses its own materials and textures, with the selected body colour
-## applied as an albedo tint.
-## Falls back to the classic procedural hull if the model is unavailable.
-const SLIM_MODEL_PATH := "res://models/player_slim.glb"
-## Scale correction for the imported model.
-const SLIM_MODEL_SCALE := Vector3.ONE * 0.6
-const SLIM_MODEL_ROTATION := Vector3.ZERO
-const SLIM_MODEL_LIFT := 0.0
-## Local light for the imported hull.
-## A dedicated render layer restricts illumination to the ship's
-## own meshes, preventing light spill onto the road and other objects.
-const HULL_LIGHT_RANGE := 4.5
-const HULL_LIGHT_ENERGY := 1.6
-
-## Render layer shared by the hull meshes and their local light.
-const HULL_LIGHT_LAYER := 21
-
-## Local position of the hull light, adjusted for the ship's
-## orientation so its world-space direction matches the scene lighting.
-const HULL_LIGHT_OFFSET := Vector3(-0.7, 2.0, 1.2)
-## Emission strengths for overdrive and gunfire effects on imported
-## hull materials. Kept deliberately subtle to preserve texture detail.
-const IMPORT_OVERDRIVE_GLOW := 0.1
-const IMPORT_FLASH_GLOW := 0.45
-
-
-## Additive transparent shell around the ship hull.
-## Each hull mesh receives a slightly enlarged duplicate using a
-## shared Fresnel shader, producing a glow along the silhouette.
-##
-## The shell's intensity follows the overdrive level, with an
-## additional contribution from gunfire flashes. It remains
-## effectively invisible during normal driving.
-const GLASS_SKIN_SCALE := 1.06
-const GLASS_SKIN_COLOR := Color(0.65, 0.3, 1.0)
-const GLASS_SKIN_SHADER: Shader = preload("res://shaders/ship_glass_skin.gdshader")
-
-## Shared material for all glass-skin meshes.
-## A common intensity keeps the entire shell synchronized.
-var glass_material: ShaderMaterial
-
 func _add_glass_skin(root: Node3D) -> void:
 	glass_material = ShaderMaterial.new()
 	glass_material.shader = GLASS_SKIN_SHADER
@@ -281,20 +477,6 @@ func _add_glass_skin(root: Node3D) -> void:
 		shell.material_override = glass_material
 		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		(mesh as MeshInstance3D).add_child(shell)
-
-
-## Gradient shader for the wingtip light-lanes.
-## The glow starts at the wingtip and fades toward the rear of the
-## streak. Its colour blends from blue to purple during overdrive.
-##
-## Intensity is animated at runtime to create a subtle flicker.
-## Additive blending preserves the emissive appearance.
-const TRAIL_SHADER: Shader = preload("res://shaders/ship_trail.gdshader")
-
-static func trail_material() -> ShaderMaterial:
-	var mat := ShaderMaterial.new()
-	mat.shader = TRAIL_SHADER
-	return mat
 
 
 func _build_slim_hull() -> void:
@@ -318,13 +500,6 @@ func _build_slim_hull() -> void:
 	_add_hull_light(model)
 
 
-## Imported Dispatcher cruiser.
-const DISPATCHER_MODEL_PATH := "res://models/Dispatcher.glb"
-const DISPATCHER_MODEL_SCALE := Vector3.ONE * 0.45
-const DISPATCHER_MODEL_ROTATION := Vector3.ZERO
-const DISPATCHER_MODEL_LIFT := 0.6
-
-
 func _build_dispatcher_hull() -> void:
 	var model := _load_imported_hull(
 		DISPATCHER_MODEL_PATH, DISPATCHER_MODEL_SCALE,
@@ -341,15 +516,9 @@ func _build_dispatcher_hull() -> void:
 		Vector3(0.0, 0.65, 2.4)
 	]
 	wing_anchors = [-0.85, 0.85]
-	
+
 	_add_hull_light(model)
 
-
-## Imported Striker interceptor.
-const STRIKER_MODEL_PATH := "res://models/Striker.glb"
-const STRIKER_MODEL_SCALE := Vector3.ONE * 0.5
-const STRIKER_MODEL_ROTATION := Vector3.ZERO
-const STRIKER_MODEL_LIFT := 0.6
 
 func _build_striker_hull() -> void:
 	var model := _load_imported_hull(
@@ -367,14 +536,9 @@ func _build_striker_hull() -> void:
 		Vector3(0.0, 0.725, 2.2)
 	]
 	wing_anchors = [-0.85, 0.85]
-	
+
 	_add_hull_light(model)
 
-## Imported Argon model.
-const ARGON_MODEL_PATH := "res://models/Argon.glb"
-const ARGON_MODEL_SCALE := Vector3.ONE * 0.28
-const ARGON_MODEL_ROTATION := Vector3.ZERO
-const ARGON_MODEL_LIFT := 0.5
 
 func _build_argon_hull() -> void:
 	var model := _load_imported_hull(
@@ -396,6 +560,7 @@ func _build_argon_hull() -> void:
 	wing_anchors = [-0.85, 0.85]
 
 	_add_hull_light(model)
+
 
 ## Loads and configures an imported hull model.
 ## Returns null if the model is unavailable so the caller can
@@ -714,19 +879,6 @@ func _build_twinfin_hull() -> void:
 	wing_anchors = [-0.96, 0.96]
 
 
-## Updates a selected effect colour on the existing ship materials.
-## This allows garage customisation to affect the active ship immediately.
-func set_effect_color(key: String, color: Color) -> void:
-	match key:
-		"effect_flame":
-			effect_flame = color
-
-			for flame in flames:
-				var material := flame.material_override as ShaderMaterial
-				if material:
-					material.set_shader_parameter("flame_color", color)
-
-
 ## Builds the exhaust flames and blob shadow shared by all hulls.
 func _build_engine_effects() -> void:
 	# Create one exhaust flame per configured engine position.
@@ -791,143 +943,3 @@ func _build_race_effects() -> void:
 		var p := Primitives.sphere(0.14, smoke.duplicate(), Vector3(0, -50, 0), get_parent())
 		p.visible = false
 		puffs.append({ "mesh": p, "t": -1.0 })
-
-## Updates ship movement, animation and runtime visual effects.
-## Set effects_enabled to false for menu and preview updates, which
-## preserves the idle animation without spawning race-only effects.
-func update_craft(
-	delta: float,
-	kmh: float,
-	speed: float,
-	effects_enabled: bool = true
-) -> void:
-	# Smooth horizontal movement and orient the hull toward its target lane.
-	position.x += (target_x - position.x) * minf(1.0, delta * 9.0)
-	hull.rotation.y = PI - (target_x - position.x) * 0.12
-	# Hover bob.
-	var t := Time.get_ticks_msec() / 1000.0
-	# Apply a smooth banking roll during lane changes.
-	# The hull rotates around its lower pivot, with additional lift
-	# to keep the lower wingtip clear of the road.
-	var bob := sin(t * 3.1) * 0.06
-	bank += ((target_x - position.x) * 0.4 - bank) * minf(1.0, delta * 5.0)
-	var roll := sin(t * 2.1) * 0.015 + bank
-	var arm := bob - ROLL_PIVOT_Y
-	hull.rotation.z = roll
-	hull.position = Vector3(
-		-arm * sin(roll),
-		ROLL_PIVOT_Y + arm * cos(roll) + absf(bank) * BANK_LIFT,
-		0.0
-	)
-	# Update exhaust intensity from the current speed.
-	# Actual flame flickering continues independently in _process().
-	flame_intensity = minf(1.0, kmh / 90.0)
-	var intensity := flame_intensity
-	# Update the dynamic hull effects from speed, overdrive and gunfire.
-	# Speed is normalized to the normal maximum speed.
-	fx_flash = maxf(0.0, fx_flash - delta * 2.5)
-	var fx_speed := clampf(kmh / (RaceSession.MAX_SPEED * 3.6), 0.0, 1.0)
-	for fx in fx_materials:
-		fx.set_shader_parameter("speed", fx_speed)
-		fx.set_shader_parameter("overdrive", fx_overdrive)
-		fx.set_shader_parameter("flash", fx_flash)
-	# Drive imported hull emission from overdrive and gunfire.
-	# Unlike the procedural hull shader, imported materials do not
-	# use a speed-dependent brightness effect.
-	var import_glow := (
-		fx_overdrive * IMPORT_OVERDRIVE_GLOW
-		+ fx_flash * IMPORT_FLASH_GLOW
-	)
-	for im in import_materials:
-		im.emission_energy_multiplier = import_glow
-	# Fade the glass overdrive skin in with overdrive and gunfire.
-	if glass_material != null:
-		glass_material.set_shader_parameter(
-			"intensity", clampf(fx_overdrive + fx_flash * 0.3, 0.0, 1.0)
-		)
-	# Smooth the light-lane origin so the trails sweep behind the ship
-	# during lane changes.
-	trail_x += (position.x - trail_x) * minf(1.0, delta * 6.0)
-	var sweep := position.x - trail_x
-	for tr in trails:
-		tr.visible = effects_enabled
-		if not effects_enabled:
-			continue
-		var sz := 0.8 + intensity * 1.8
-		tr.scale.z = sz
-		# Keep the near end of the streak anchored at the wingtip
-		# as its length changes.
-		tr.position.z = 1.5 + 0.7 * sz
-		# Update the trail's flicker brightness and overdrive colour.
-		var tm := tr.material_override as ShaderMaterial
-		tm.set_shader_parameter("intensity", 0.8 + intensity * 1.6)
-		tm.set_shader_parameter("overdrive", fx_overdrive)
-		tr.position.x = (tr.get_meta("wx") as float) - sweep
-		tr.rotation.y = -clampf(sweep * 0.28, -0.5, 0.5)
-	# Spawn smoke puffs during active race updates.
-	if effects_enabled:
-		var interval := maxf(0.045, 0.22 - kmh * 0.0018)
-		last_spawn += delta
-		if last_spawn > interval:
-			last_spawn = 0.0
-			for p in puffs:
-				if p.t < 0.0:
-					p.t = 0.0
-					p.mesh.visible = true
-					p.mesh.position = Vector3(position.x + (0.38 if randf() < 0.5 else -0.38), position.y + 0.32, position.z + 2.3)
-					break
-	for p in puffs:
-		if p.t < 0.0: continue
-		p.t += delta
-		p.mesh.position.z += (speed * 0.55 + 14.0) * delta
-		p.mesh.position.y += delta * 0.55
-		p.mesh.scale = Vector3.ONE * (0.25 + p.t * 1.1)
-		(p.mesh.material_override as StandardMaterial3D).albedo_color.a = maxf(0.0, 0.45 * (1.0 - p.t / 0.7))
-		if p.t > 0.7:
-			p.t = -1.0
-			p.mesh.visible = false
-
-
-## Minimum exhaust flicker intensity at zero speed.
-## Allows flames to remain animated while the ship is stationary.
-const FLAME_IDLE_FLICKER := 0.25
-
-## Animates the exhaust flames continuously, including while paused
-## or in the garage preview.
-## flame_intensity controls the transition between idle and
-## speed-dependent flicker.
-func _process(_delta: float) -> void:
-	for i in flames.size():
-		var fl := flames[i]
-		var engine_position := engine_flame_positions[i]
-
-		# Randomize the flame size while preserving a minimum idle flicker.
-		var flick := 0.5 + randf() * 0.7
-		var fi := FLAME_IDLE_FLICKER + flame_intensity * (1.0 - FLAME_IDLE_FLICKER)
-
-		fl.scale = Vector3(
-			0.4 + fi * 0.5 * flick,
-			0.4 + fi * 0.5 * flick,
-			1.0 + fi * 1.6 * flick
-		)
-
-		# Keep the flame's inner edge anchored at its individual engine outlet.
-		fl.position.z = -engine_position.z + 0.14 * (1.0 - fl.scale.z)
-
-		(fl.material_override as ShaderMaterial).set_shader_parameter(
-			"intensity", 1.2 + fi * 2.4 * flick
-		)
-
-		# Blend the exhaust colour toward purple during overdrive.
-		(fl.material_override as ShaderMaterial).set_shader_parameter(
-			"overdrive", fx_overdrive
-		)
-
-
-func _exit_tree() -> void:
-	# Smoke puffs are parented to the world rather than the ship,
-	# so free them explicitly when the ship is removed.
-	for puff in puffs:
-		var mesh := puff.get("mesh") as Node3D
-		if is_instance_valid(mesh):
-			mesh.queue_free()

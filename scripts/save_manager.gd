@@ -1,8 +1,7 @@
-
 extends Node
+
 ## Autoload that manages persistent game data, customization catalogs
 ## and purchases.
-
 const SAVE_PATH := "user://dash-racer-save.json"
 
 ## Fixed Standard paint used by all ship models.
@@ -12,12 +11,14 @@ const DEFAULT_SHIP_SKIN := {
 	"id": "original", "name": "Standard",
 	"body": "ffffff", "roof": "ffffff", "accent": "00f5ff"
 }
+
 ## Default colours for the three independently customizable ship effects.
 const EFFECT_COLORS := {
 	"effect_flame": "4080ff",
 	"effect_shot": "7326ff",
 	"effect_overdrive": "a855f7"
 }
+
 ## Physical performance ranges used to normalize garage stat bars.
 ## These ranges define what a rating of 0 and 10 represent.
 const SHIP_STAT_RANGES := {
@@ -29,6 +30,7 @@ const SHIP_STAT_RANGES := {
 	"shield_duration": Vector2(1.0, 9.0),
 	"max_lives": Vector2(2.0, 9.0)
 }
+
 ## Available player ship hulls.
 ## Each entry defines the model identity, background, affiliation and
 ## fictional performance ratings. Ratings are currently display-only.
@@ -116,6 +118,7 @@ const SHIP_MODELS := [
 		},
 	},
 ]
+
 ## Available track themes and their world colour palettes.
 ## Each entry defines its purchase price and the colours used by
 ## WorldTheme, Scenery and RoadMesh.
@@ -218,7 +221,6 @@ const TRACK_SKINS := [
 	},
 ]
 
-
 const SHIP_UPGRADES := [
 	{
 		"id": "top_speed",
@@ -264,6 +266,16 @@ const SHIP_UPGRADES := [
 	}
 ]
 
+## Maximum number of high score entries kept.
+const HIGHSCORE_LENGTH := 10
+
+var data := default_data()
+
+
+func _ready() -> void:
+	_load()
+
+
 ## Returns the factory-default save state.
 ## Used both for initial data and for resetting all progress.
 static func default_data() -> Dictionary:
@@ -301,21 +313,16 @@ static func default_data() -> Dictionary:
 		"ship_upgrades": ship_upgrades
 	}
 
-var data := default_data()
 
 ## Resets all persistent data to its factory defaults.
 func reset_all() -> void:
 	data = default_data()
 	persist()
 
-## Maximum number of high score entries kept.
-const HIGHSCORE_LENGTH := 10
-
-func _ready() -> void:
-	_load()
 
 func car_skin() -> Dictionary:
 	return DEFAULT_SHIP_SKIN.duplicate()
+
 
 ## Returns the selected effect colour.
 ## Invalid or unknown values fall back to the configured default.
@@ -325,15 +332,18 @@ func effect_color(key: String) -> Color:
 		return Color.html(hex)
 	return Color.html(str(EFFECT_COLORS.get(key, "ffffff")))
 
+
 ## Updates a customizable effect colour without saving it immediately.
 func set_effect_color(key: String, color: Color) -> void:
 	if not EFFECT_COLORS.has(key):
 		return
 	data[key] = color.to_html(false)
 
+
 ## Saves the current game data to disk.
 func save_effect_colors() -> void:
 	persist()
+
 
 ## Returns the equipped track theme, falling back to the default theme
 ## if the saved identifier is unknown.
@@ -342,10 +352,12 @@ func track_skin() -> Dictionary:
 		if skin.id == data.track_skin: return skin
 	return TRACK_SKINS[0]
 
+
 ## Writes the current save data to the user save file.
 func persist() -> void:
 	var save_file := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if save_file: save_file.store_string(JSON.stringify(data))
+
 
 ## Adds a completed run to the high score list.
 ## Returns its 1-based placement, or 0 if it falls outside the
@@ -385,89 +397,6 @@ func would_make_list(score: int) -> bool:
 	if scores.size() < HIGHSCORE_LENGTH:
 		return true
 	return score > int(scores[scores.size() - 1].score)
-
-## Loads saved data and validates it against the current catalogs.
-## Unknown references and invalid upgrade levels are discarded.
-func _load() -> void:
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-
-	var save_file := FileAccess.open(SAVE_PATH, FileAccess.READ)
-	if not save_file:
-		return
-
-	var parsed = JSON.parse_string(save_file.get_as_text())
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return
-
-	# JSON.parse_string() returns numbers as floats, so integer fields
-	# must be converted explicitly before assigning them to save data.
-	const INT_FIELDS := ["cash", "best", "music_volume", "sfx_volume"]
-
-	for field in data.keys():
-		if not parsed.has(field):
-			continue
-
-		if INT_FIELDS.has(field):
-			data[field] = int(parsed[field])
-		elif typeof(parsed[field]) == typeof(data[field]):
-			data[field] = parsed[field]
-
-	# Discard unknown track identifiers and retain the free default.
-	data.owned_tracks = data.owned_tracks.filter(
-		func(id): return TRACK_SKINS.any(
-			func(skin): return skin.id == id
-		)
-	)
-
-	if not data.owned_tracks.has("day"):
-		data.owned_tracks.append("day")
-
-	# Discard unknown model identifiers and retain the starter ship.
-	data.owned_models = data.owned_models.filter(
-		func(id): return SHIP_MODELS.any(
-			func(model): return model.id == id
-		)
-	)
-
-	if not data.owned_models.has("spectre"):
-		data.owned_models.append("spectre")
-
-	# Fall back to the Spectre if the equipped model is unknown or not owned.
-	if (
-		SHIP_MODELS.all(func(model): return model.id != data.ship_model)
-		or not data.owned_models.has(data.ship_model)
-	):
-		data.ship_model = "spectre"
-
-	# Validate individual ship upgrades against the current upgrade catalog.
-	var saved_ship_upgrades: Variant = data.get("ship_upgrades", {})
-
-	if typeof(saved_ship_upgrades) != TYPE_DICTIONARY:
-		saved_ship_upgrades = {}
-
-	var clean_ship_upgrades: Dictionary = {}
-
-	for model in SHIP_MODELS:
-		var ship_id: String = str(model.id)
-		var saved_levels: Variant = saved_ship_upgrades.get(ship_id, {})
-
-		if typeof(saved_levels) != TYPE_DICTIONARY:
-			saved_levels = {}
-
-		var clean_levels: Dictionary = {}
-
-		for upgrade in SHIP_UPGRADES:
-			var upgrade_id: String = str(upgrade.id)
-			clean_levels[upgrade_id] = clampi(
-				int(saved_levels.get(upgrade_id, 0)),
-				0,
-				upgrade.tiers.size()
-			)
-
-		clean_ship_upgrades[ship_id] = clean_levels
-
-	data.ship_upgrades = clean_ship_upgrades
 
 
 ## Purchases and equips a track theme.
@@ -584,24 +513,6 @@ func get_effective_ship_performance(ship_id: String) -> Dictionary:
 	return result
 
 
-## Converts a physical characteristic into its normalized 0-10 rating.
-func _normalize_ship_stat(stat_id: String, physical_value: float) -> float:
-	if not SHIP_STAT_RANGES.has(stat_id):
-		return 0.0
-
-	var limits: Vector2 = SHIP_STAT_RANGES[stat_id]
-	var span: float = limits.y - limits.x
-
-	if span <= 0.0:
-		return 0.0
-
-	return clampf(
-		(physical_value - limits.x) / span * 10.0,
-		0.0,
-		10.0
-	)
-
-
 ## Returns the base rating, upgrade contribution and total for a garage bar.
 func get_ship_stat_bar_values(ship_id: String, stat_id: String) -> Dictionary:
 	var base_performance := get_ship_base_performance(ship_id)
@@ -678,3 +589,105 @@ func buy_ship_upgrade(ship_id: String, stat_id: String) -> bool:
 
 	persist()
 	return true
+
+
+## Loads saved data and validates it against the current catalogs.
+## Unknown references and invalid upgrade levels are discarded.
+func _load() -> void:
+	if not FileAccess.file_exists(SAVE_PATH):
+		return
+
+	var save_file := FileAccess.open(SAVE_PATH, FileAccess.READ)
+	if not save_file:
+		return
+
+	var parsed = JSON.parse_string(save_file.get_as_text())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+
+	# JSON.parse_string() returns numbers as floats, so integer fields
+	# must be converted explicitly before assigning them to save data.
+	const INT_FIELDS := ["cash", "best", "music_volume", "sfx_volume"]
+
+	for field in data.keys():
+		if not parsed.has(field):
+			continue
+
+		if INT_FIELDS.has(field):
+			data[field] = int(parsed[field])
+		elif typeof(parsed[field]) == typeof(data[field]):
+			data[field] = parsed[field]
+
+	# Discard unknown track identifiers and retain the free default.
+	data.owned_tracks = data.owned_tracks.filter(
+		func(id): return TRACK_SKINS.any(
+			func(skin): return skin.id == id
+		)
+	)
+
+	if not data.owned_tracks.has("day"):
+		data.owned_tracks.append("day")
+
+	# Discard unknown model identifiers and retain the starter ship.
+	data.owned_models = data.owned_models.filter(
+		func(id): return SHIP_MODELS.any(
+			func(model): return model.id == id
+		)
+	)
+
+	if not data.owned_models.has("spectre"):
+		data.owned_models.append("spectre")
+
+	# Fall back to the Spectre if the equipped model is unknown or not owned.
+	if (
+		SHIP_MODELS.all(func(model): return model.id != data.ship_model)
+		or not data.owned_models.has(data.ship_model)
+	):
+		data.ship_model = "spectre"
+
+	# Validate individual ship upgrades against the current upgrade catalog.
+	var saved_ship_upgrades: Variant = data.get("ship_upgrades", {})
+
+	if typeof(saved_ship_upgrades) != TYPE_DICTIONARY:
+		saved_ship_upgrades = {}
+
+	var clean_ship_upgrades: Dictionary = {}
+
+	for model in SHIP_MODELS:
+		var ship_id: String = str(model.id)
+		var saved_levels: Variant = saved_ship_upgrades.get(ship_id, {})
+
+		if typeof(saved_levels) != TYPE_DICTIONARY:
+			saved_levels = {}
+
+		var clean_levels: Dictionary = {}
+
+		for upgrade in SHIP_UPGRADES:
+			var upgrade_id: String = str(upgrade.id)
+			clean_levels[upgrade_id] = clampi(
+				int(saved_levels.get(upgrade_id, 0)),
+				0,
+				upgrade.tiers.size()
+			)
+
+		clean_ship_upgrades[ship_id] = clean_levels
+
+	data.ship_upgrades = clean_ship_upgrades
+
+
+## Converts a physical characteristic into its normalized 0-10 rating.
+func _normalize_ship_stat(stat_id: String, physical_value: float) -> float:
+	if not SHIP_STAT_RANGES.has(stat_id):
+		return 0.0
+
+	var limits: Vector2 = SHIP_STAT_RANGES[stat_id]
+	var span: float = limits.y - limits.x
+
+	if span <= 0.0:
+		return 0.0
+
+	return clampf(
+		(physical_value - limits.x) / span * 10.0,
+		0.0,
+		10.0
+	)

@@ -1,38 +1,55 @@
-
 class_name RaceHUD
 extends CanvasLayer
+
 ## Builds and updates the in-race HUD.
 ## Receives gameplay state from main.gd and displays race statistics,
 ## speed, overdrive, pickups, notifications and temporary effects.
-
 const NEON := Color("22d3ee")
 const NEON_HOT := Color("ff5df2")
+
 const LIFE := Color("ff5d7a")
+
 ## Maximum overdrive bonus represented by the full strip, in m/s.
 ## The display range is independent of the normal speed gauge.
 const OD_DISPLAY_MAX := 50.0
+
 ## Shared width of the speed and overdrive bars.
 const BAR_WIDTH := 260.0
 
 ## Dimensions of each bottom-row stat panel.
 const PANEL_WIDTH := 132.0
 const PANEL_HEIGHT := 84.0
+
 ## Pixel size of the rotating pickup-model viewports.
 const ICON_SIZE := Vector2(44, 44)
+
+## Full-screen additive speed-line overlay.
+## Radial streaks travel outward from the screen centre, while
+## the central viewing area remains clear.
+##
+## main.gd controls the intensity and overdrive tint according
+## to the current speed.
+const SPEED_LINES_SHADER: Shader = preload("res://shaders/speed_lines.gdshader")
+
+## Vertical adjustment applied to stat values beside their icons.
+const STAT_LABEL_NUDGE := 4
 
 var distance_label: Label
 var cash_label: Label
 var ammo_label: Label
 var toast_label: Label
 var toast_remaining := 0.0
+
 ## Controls for the SUPER SHOT charge readout.
 var charge_root: VBoxContainer
 var charge_caption: Label
 var charge_bar: ColorRect
 var charge_fill: ColorRect
+
 ## Speed gauge and label
 var speed_num_label: Label
 var speed_fill: ColorRect
+
 var od_root: Control
 var od_fill: ColorRect
 var od_label: Label
@@ -44,15 +61,19 @@ var life_bars_container: HBoxContainer
 ## Ship-specific limits for the current race.
 var max_lives := 6
 var max_speed := 110.0
+
 ## The rotating pickup models shown in the stat panels, plus the
 ## shield icon container (only visible while a shield is up).
 var shield_icon: Control
+
 ## Shield expiry countdown caption ("⛨ SHIELD OFF IN 3" →
 ## "⛨ SHIELD OFF!"), a big centered readout above the charge bar.
 var shield_count_label: Label
+
 ## Whether the shield was active during the previous update.
 ## Detects the transition to inactive so the expiry flash fires once.
 var shield_last_active := false
+
 ## Remaining duration of the "SHIELD OFF!" flash.
 var shield_off_flash := 0.0
 
@@ -62,14 +83,6 @@ var shield_model: Node3D
 
 ## Faux-italic variation used throughout the HUD.
 var _hud_font: FontVariation
-
-## Full-screen additive speed-line overlay.
-## Radial streaks travel outward from the screen centre, while
-## the central viewing area remains clear.
-##
-## main.gd controls the intensity and overdrive tint according
-## to the current speed.
-const SPEED_LINES_SHADER: Shader = preload("res://shaders/speed_lines.gdshader")
 
 var speed_lines: ColorRect
 var speed_lines_mat: ShaderMaterial
@@ -86,16 +99,36 @@ func _ready() -> void:
 	_build_shield_countdown()
 
 
-## Creates the full-screen additive speed-line overlay.
-func _build_speed_lines() -> void:
-	speed_lines = ColorRect.new()
-	speed_lines.name = "SpeedLines"
-	speed_lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	speed_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speed_lines_mat = ShaderMaterial.new()
-	speed_lines_mat.shader = SPEED_LINES_SHADER
-	speed_lines.material = speed_lines_mat
-	add_child(speed_lines)
+## Updates time-dependent HUD effects and animations.
+func _process(delta: float) -> void:
+	# Keep the radial overlay circular when the viewport is resized.
+	if speed_lines_mat != null:
+		var vs := get_viewport().get_visible_rect().size
+		speed_lines_mat.set_shader_parameter(
+			"aspect", vs.x / maxf(1.0, vs.y)
+		)
+	if toast_remaining > 0.0:
+		toast_remaining = maxf(0.0, toast_remaining - delta)
+		if toast_remaining == 0.0:
+			toast_label.visible = false
+
+	# Rotate the 3D pickup icons continuously.
+	for model in [coin_model, ammo_model, shield_model]:
+		if is_instance_valid(model):
+			model.rotate_y(delta * 3.0)
+
+	# Hide the expiry flash when its timer runs out, unless a new
+	# shield has become active.
+	if shield_off_flash > 0.0:
+		shield_off_flash = maxf(0.0, shield_off_flash - delta)
+		if shield_off_flash == 0.0 and not shield_last_active:
+			shield_count_label.visible = false
+
+	# Pulse the overdrive caption while the bonus is active.
+	if od_root != null and od_root.visible:
+		od_label.modulate.a = 0.65 + 0.35 * sin(
+			Time.get_ticks_msec() / 1000.0 * 6.0
+		)
 
 
 ## Updates the speed-line intensity and overdrive colour blend.
@@ -110,9 +143,139 @@ func set_speed_lines(t: float, od: float = 0.0) -> void:
 		)
 
 
-# ------------------------------------------------------------
-# Layout
-# ------------------------------------------------------------
+## Applies the selected ship's effective performance to the HUD.
+func set_ship_performance(performance: Dictionary) -> void:
+	max_lives = int(performance.get("max_lives", 6))
+	max_speed = float(performance.get("max_speed", 110.0))
+
+	_rebuild_life_bars()
+
+
+## Updates the HUD with the current race statistics and player state.
+## Handles life bars, shield status, speed and overdrive display.
+func update_stats(
+	distance_m: float,
+	speed: int,
+	cash: int,
+	lives: int,
+	shield: bool,
+	ammo: int,
+	overdrive_bonus: float = 0.0,
+	shield_remaining := -1.0
+) -> void:
+	distance_label.text = "%d m" % int(distance_m)
+	cash_label.text = str(cash)
+	ammo_label.text = str(ammo)
+
+	# Fill one bar for each remaining life and dim the unused slots.
+	var lives_shown := mini(lives, life_bars.size())
+	for life_index in range(life_bars.size()):
+		var bar := life_bars[life_index]
+		if life_index < lives_shown:
+			bar.color = LIFE
+		else:
+			bar.color = Color(LIFE, 0.16)
+
+	# Show the shield model only while the shield is active.
+	shield_icon.visible = shield
+
+	# Show a countdown during the final three seconds of the shield.
+	# When it expires, display a temporary "SHIELD OFF!" flash.
+	if shield:
+		shield_last_active = true
+		if shield_remaining >= 0.0 and int(ceil(shield_remaining)) <= 3:
+			shield_count_label.visible = true
+			shield_count_label.text = "⛨ SHIELD OFF IN %d" % int(
+				ceil(shield_remaining)
+			)
+			shield_count_label.add_theme_color_override(
+				"font_color", NEON
+			)
+		else:
+			# Hide the countdown while the shield has sufficient time remaining.
+			shield_count_label.visible = false
+	else:
+		if shield_last_active:
+			# Detect the shield expiry transition and start the warning flash.
+			shield_last_active = false
+			shield_off_flash = 1.2
+			shield_count_label.visible = true
+			shield_count_label.text = "⛨ SHIELD OFF!"
+			shield_count_label.add_theme_color_override(
+				"font_color", NEON_HOT
+			)
+		elif shield_off_flash <= 0.0:
+			shield_count_label.visible = false
+
+	speed_num_label.text = str(speed)
+
+	# Normal speed bar, scaled against the regular maximum speed.
+	var cap_kmh := max_speed * 3.6
+	speed_fill.size.x = BAR_WIDTH * clampf(speed / cap_kmh, 0.0, 1.0)
+
+	# Display the overdrive bonus separately from normal speed.
+	# Highlight the speed readout while overdrive is active.
+	var od_active := overdrive_bonus > 0.0
+	od_root.visible = od_active
+	if od_active:
+		od_fill.size.x = BAR_WIDTH * clampf(
+			overdrive_bonus / OD_DISPLAY_MAX, 0.0, 1.0
+		)
+		speed_num_label.add_theme_color_override(
+			"font_color", NEON_HOT
+		)
+	else:
+		speed_num_label.add_theme_color_override(
+			"font_color", NEON
+		)
+
+
+## fraction < 0 hides the readout; 0..1 fills the bar; >= 1 = READY.
+func show_super_charge(fraction: float) -> void:
+	charge_root.visible = fraction >= 0.0
+	if fraction < 0.0:
+		return
+	var t := clampf(fraction, 0.0, 1.0)
+	var is_ready := t >= 1.0
+	charge_fill.offset_right = 2.0 + 436.0 * t
+	charge_fill.color = NEON_HOT if is_ready else NEON
+	charge_caption.text = (
+		"⚡ SUPER SHOT READY — RELEASE TO FIRE!"
+		if is_ready
+		else "SUPER SHOT CHARGING..."
+	)
+	charge_caption.add_theme_color_override(
+		"font_color", NEON_HOT if is_ready else NEON
+	)
+
+
+func show_toast(message: String, duration: float = 1.8) -> void:
+	toast_label.text = message + "  " # two empty spaces, quick-fix the non-centered placement
+	toast_label.visible = true
+	toast_remaining = duration
+
+
+## Clears the shield countdown and expiry flash.
+## Called at the start of a new run to prevent stale HUD state
+## from carrying over from the previous run.
+func reset_shield_countdown() -> void:
+	shield_last_active = false
+	shield_off_flash = 0.0
+	if shield_count_label != null:
+		shield_count_label.visible = false
+
+
+## Creates the full-screen additive speed-line overlay.
+func _build_speed_lines() -> void:
+	speed_lines = ColorRect.new()
+	speed_lines.name = "SpeedLines"
+	speed_lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	speed_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	speed_lines_mat = ShaderMaterial.new()
+	speed_lines_mat.shader = SPEED_LINES_SHADER
+	speed_lines.material = speed_lines_mat
+	add_child(speed_lines)
+
 
 ## Creates a stat panel with a fixed-height caption area and a
 ## vertically centred content area.
@@ -199,6 +362,7 @@ func _build_stat_panels() -> void:
 	shield_icon.visible = false
 	hull_row.add_child(shield_icon)
 
+
 ## Creates one life indicator for each available life slot.
 func _rebuild_life_bars() -> void:
 	life_bars.clear()
@@ -217,12 +381,6 @@ func _rebuild_life_bars() -> void:
 		life_bars_container.add_child(bar)
 		life_bars.append(bar)
 
-## Applies the selected ship's effective performance to the HUD.
-func set_ship_performance(performance: Dictionary) -> void:
-	max_lives = int(performance.get("max_lives", 6))
-	max_speed = float(performance.get("max_speed", 110.0))
-
-	_rebuild_life_bars()
 
 ## Content row inside a stat panel: icon + value, horizontally
 ## centered.
@@ -233,9 +391,6 @@ func _icon_row(column: VBoxContainer) -> HBoxContainer:
 	column.add_child(icon_row)
 	return icon_row
 
-
-## Vertical adjustment applied to stat values beside their icons.
-const STAT_LABEL_NUDGE := 4
 
 ## Wraps a stat label so it can be shifted vertically inside a
 ## container without changing the row's overall alignment.
@@ -385,89 +540,6 @@ func _build_toast() -> void:
 	add_child(toast_label)
 
 
-# ------------------------------------------------------------
-# Per-frame updates
-# ------------------------------------------------------------
-
-## Updates the HUD with the current race statistics and player state.
-## Handles life bars, shield status, speed and overdrive display.
-func update_stats(
-	distance_m: float,
-	speed: int,
-	cash: int,
-	lives: int,
-	shield: bool,
-	ammo: int,
-	overdrive_bonus: float = 0.0,
-	shield_remaining := -1.0
-) -> void:
-	distance_label.text = "%d m" % int(distance_m)
-	cash_label.text = str(cash)
-	ammo_label.text = str(ammo)
-
-	# Fill one bar for each remaining life and dim the unused slots.
-	var lives_shown := mini(lives, life_bars.size())
-	for life_index in range(life_bars.size()):
-		var bar := life_bars[life_index]
-		if life_index < lives_shown:
-			bar.color = LIFE
-		else:
-			bar.color = Color(LIFE, 0.16)
-
-	# Show the shield model only while the shield is active.
-	shield_icon.visible = shield
-
-	# Show a countdown during the final three seconds of the shield.
-	# When it expires, display a temporary "SHIELD OFF!" flash.
-	if shield:
-		shield_last_active = true
-		if shield_remaining >= 0.0 and int(ceil(shield_remaining)) <= 3:
-			shield_count_label.visible = true
-			shield_count_label.text = "⛨ SHIELD OFF IN %d" % int(
-				ceil(shield_remaining)
-			)
-			shield_count_label.add_theme_color_override(
-				"font_color", NEON
-			)
-		else:
-			# Hide the countdown while the shield has sufficient time remaining.
-			shield_count_label.visible = false
-	else:
-		if shield_last_active:
-			# Detect the shield expiry transition and start the warning flash.
-			shield_last_active = false
-			shield_off_flash = 1.2
-			shield_count_label.visible = true
-			shield_count_label.text = "⛨ SHIELD OFF!"
-			shield_count_label.add_theme_color_override(
-				"font_color", NEON_HOT
-			)
-		elif shield_off_flash <= 0.0:
-			shield_count_label.visible = false
-
-	speed_num_label.text = str(speed)
-
-	# Normal speed bar, scaled against the regular maximum speed.
-	var cap_kmh := max_speed * 3.6
-	speed_fill.size.x = BAR_WIDTH * clampf(speed / cap_kmh, 0.0, 1.0)
-
-	# Display the overdrive bonus separately from normal speed.
-	# Highlight the speed readout while overdrive is active.
-	var od_active := overdrive_bonus > 0.0
-	od_root.visible = od_active
-	if od_active:
-		od_fill.size.x = BAR_WIDTH * clampf(
-			overdrive_bonus / OD_DISPLAY_MAX, 0.0, 1.0
-		)
-		speed_num_label.add_theme_color_override(
-			"font_color", NEON_HOT
-		)
-	else:
-		speed_num_label.add_theme_color_override(
-			"font_color", NEON
-		)
-
-
 ## Builds the SUPER SHOT charge indicator at the bottom of the screen.
 ## The fill and caption change colour when the shot becomes ready.
 func _build_charge_bar() -> void:
@@ -482,7 +554,7 @@ func _build_charge_bar() -> void:
 	add_child(charge_root)
 
 	charge_caption = _label("", 20)
-	charge_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER 
+	charge_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	charge_caption.add_theme_color_override("font_color", NEON)
 	charge_root.add_child(charge_caption)
 
@@ -523,76 +595,6 @@ func _build_shield_countdown() -> void:
 	shield_count_label.visible = false
 	add_child(shield_count_label)
 
-
-## fraction < 0 hides the readout; 0..1 fills the bar; >= 1 = READY.
-func show_super_charge(fraction: float) -> void:
-	charge_root.visible = fraction >= 0.0
-	if fraction < 0.0:
-		return
-	var t := clampf(fraction, 0.0, 1.0)
-	var is_ready := t >= 1.0
-	charge_fill.offset_right = 2.0 + 436.0 * t
-	charge_fill.color = NEON_HOT if is_ready else NEON
-	charge_caption.text = (
-		"⚡ SUPER SHOT READY — RELEASE TO FIRE!"
-		if is_ready
-		else "SUPER SHOT CHARGING..."
-	)
-	charge_caption.add_theme_color_override(
-		"font_color", NEON_HOT if is_ready else NEON
-	)
-
-
-func show_toast(message: String, duration: float = 1.8) -> void:
-	toast_label.text = message + "  " # two empty spaces, quick-fix the non-centered placement
-	toast_label.visible = true
-	toast_remaining = duration
-
-## Updates time-dependent HUD effects and animations.
-func _process(delta: float) -> void:
-	# Keep the radial overlay circular when the viewport is resized.
-	if speed_lines_mat != null:
-		var vs := get_viewport().get_visible_rect().size
-		speed_lines_mat.set_shader_parameter(
-			"aspect", vs.x / maxf(1.0, vs.y)
-		)
-	if toast_remaining > 0.0:
-		toast_remaining = maxf(0.0, toast_remaining - delta)
-		if toast_remaining == 0.0:
-			toast_label.visible = false
-
-	# Rotate the 3D pickup icons continuously.
-	for model in [coin_model, ammo_model, shield_model]:
-		if is_instance_valid(model):
-			model.rotate_y(delta * 3.0)
-
-	# Hide the expiry flash when its timer runs out, unless a new
-	# shield has become active.
-	if shield_off_flash > 0.0:
-		shield_off_flash = maxf(0.0, shield_off_flash - delta)
-		if shield_off_flash == 0.0 and not shield_last_active:
-			shield_count_label.visible = false
-
-	# Pulse the overdrive caption while the bonus is active.
-	if od_root != null and od_root.visible:
-		od_label.modulate.a = 0.65 + 0.35 * sin(
-			Time.get_ticks_msec() / 1000.0 * 6.0
-		)
-
-
-## Clears the shield countdown and expiry flash.
-## Called at the start of a new run to prevent stale HUD state
-## from carrying over from the previous run.
-func reset_shield_countdown() -> void:
-	shield_last_active = false
-	shield_off_flash = 0.0
-	if shield_count_label != null:
-		shield_count_label.visible = false
-
-
-# ------------------------------------------------------------
-# Styling helpers
-# ------------------------------------------------------------
 
 func _label(text: String, size: int) -> Label:
 	var label := Label.new()
@@ -646,6 +648,7 @@ func _neon_panel() -> StyleBoxFlat:
 	style.content_margin_top = 6
 	style.content_margin_bottom = 8
 	return style
+
 
 func _make_font(shear: float) -> FontVariation:
 	var font := UIFonts.with_emoji_fallback(

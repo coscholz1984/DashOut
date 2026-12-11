@@ -1,10 +1,29 @@
-
 class_name ShipMaterials
 extends Object
+
+## Velocity-reactive hull shader for the player ship.
+##
+## The shader responds to three runtime parameters:
+## - speed: controls the intensity of the hull effects.
+## - overdrive: activates the purple rim and animated energy stripes.
+## - flash: triggers a brief emission pulse during gunfire.
+##
+## Standard Godot lighting remains active, preserving the normal
+## material response to scene lighting. Traffic ships use static
+## glow materials instead.
+const FX_OVERDRIVE_COLOR := Color("a855f7")
+const FX_SHADER: Shader = preload("res://shaders/ship_hull.gdshader")
+
+## Shared cache of optional hull textures.
+## Missing textures are cached as null to avoid repeated load attempts.
+## The separate flag distinguishes an uninitialized cache from an empty one.
+static var _hull_textures: Dictionary
+static var _hull_textures_loaded := false
+
+
 ## Provides shared materials for player and traffic ships.
 ## Includes static glow materials for ship components and a
 ## velocity-reactive shader material for the player's hull.
-
 ## Hull plating — hard metal gloss with a faint cool rim.
 static func hull(color: Color) -> Material:
 	return Primitives.glow_mat(
@@ -52,24 +71,6 @@ static func neon(color: Color, energy := 1.4) -> Material:
 	)
 
 
-# =============================================================
-# DYNAMIC HULL MATERIAL (player ship only)
-# =============================================================
-
-## Velocity-reactive hull shader for the player ship.
-##
-## The shader responds to three runtime parameters:
-## - speed: controls the intensity of the hull effects.
-## - overdrive: activates the purple rim and animated energy stripes.
-## - flash: triggers a brief emission pulse during gunfire.
-##
-## Standard Godot lighting remains active, preserving the normal
-## material response to scene lighting. Traffic ships use static
-## glow materials instead.
-const FX_OVERDRIVE_COLOR := Color("a855f7")
-
-const FX_SHADER: Shader = preload("res://shaders/ship_hull.gdshader")
-
 ## Creates a dynamic hull material for the player ship.
 ## PlayerShip drives its speed, overdrive and flash uniforms.
 ## Optional external PBR textures are applied when available.
@@ -88,13 +89,6 @@ static func fx_mat(
 	mat.set_shader_parameter("rough", rough)
 	_apply_hull_textures(mat)
 	return mat
-
-
-## Shared cache of optional hull textures.
-## Missing textures are cached as null to avoid repeated load attempts.
-## The separate flag distinguishes an uninitialized cache from an empty one.
-static var _hull_textures: Dictionary
-static var _hull_textures_loaded := false
 
 
 ## Loads the optional external hull PBR textures into the shared cache

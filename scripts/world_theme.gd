@@ -1,11 +1,8 @@
-
 class_name WorldTheme
 extends RefCounted
 
 ## Builds the shared environment used by the race world and garage preview.
 ## Includes the sky, ground, fog and lighting, using the selected track palette.
-
-
 ## Tracks all active ground materials so their textures scroll together.
 ## Weak references allow materials from freed worlds to be discarded.
 static var _ground_materials: Array[WeakRef] = []
@@ -22,9 +19,20 @@ static func build(parent: Node, track: Dictionary) -> void:
 	_build_lighting(parent, sky_color, accent_color)
 
 
-# ------------------------------------------------------------
-# SKY
-# ------------------------------------------------------------
+## Updates the texture offset of every active ground material.
+## Removes references to materials whose worlds have been freed.
+static func update_ground_scroll(distance: float) -> void:
+	var alive: Array[WeakRef] = []
+	for ref in _ground_materials:
+		var material := ref.get_ref() as ShaderMaterial
+		if material != null:
+			material.set_shader_parameter(
+				"scroll_offset",
+				distance
+			)
+			alive.append(ref)
+	_ground_materials = alive
+
 
 static func _build_sky(
 	parent: Node,
@@ -82,10 +90,6 @@ static func _build_sky(
 	world_environment.environment = environment
 	parent.add_child(world_environment)
 
-
-# ------------------------------------------------------------
-# GROUND
-# ------------------------------------------------------------
 
 static func _build_ground(
 	parent: Node,
@@ -156,31 +160,12 @@ static func _build_ground(
 	_ground_materials.append(weakref(ground_material))
 
 
-## Updates the texture offset of every active ground material.
-## Removes references to materials whose worlds have been freed.
-static func update_ground_scroll(distance: float) -> void:
-	var alive: Array[WeakRef] = []
-	for ref in _ground_materials:
-		var material := ref.get_ref() as ShaderMaterial
-		if material != null:
-			material.set_shader_parameter(
-				"scroll_offset",
-				distance
-			)
-			alive.append(ref)
-	_ground_materials = alive
-
-
 static func _create_ground_shader() -> Shader:
 	var shader := Shader.new()
 	shader = load("res://shaders/ground.gdshader")
 
 	return shader
 
-
-# ------------------------------------------------------------
-# LIGHTING
-# ------------------------------------------------------------
 
 static func _build_lighting(
 	parent: Node,

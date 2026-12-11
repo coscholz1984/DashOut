@@ -1,10 +1,10 @@
-
 class_name BuildingModel
 extends Object
+
+
 ## Visual definition of the procedural city buildings. Scenery owns
 ## the layer layout and recycling; this file owns what a building
-## looks like. 
-
+## looks like.
 static func build(
 	seed_a: float,
 	width: float,

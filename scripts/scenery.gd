@@ -1,9 +1,8 @@
-
 class_name Scenery
 extends Node3D
+
 ## Builds the roadside city and other scenery elements.
 ## Scenery objects are recycled within a fixed longitudinal window.
-
 const SPAN := 240.0
 const BUILDING_ROWS := 3
 const BASE_BUILDINGS_PER_ROW := 14
@@ -187,6 +186,28 @@ func build(t: Dictionary, road_layout: TrackLayout = null) -> void:
 		child.set_meta("z0", child.position.z)
 
 
+func restore_layout() -> void:
+	# Restore arch transparency; positions are recalculated by update_scroll().
+	for child in get_children():
+		if child.has_meta("fade"):
+			for pair in child.get_meta("fade"):
+				(pair[0] as StandardMaterial3D).albedo_color.a = pair[1]
+
+
+## Repositions scenery relative to its original position and wraps it
+## into the active recycling window.
+func update_scroll(dist: float) -> void:
+	for child in get_children():
+		var u: float = float(child.get_meta("z0")) + dist
+		var tz: float = u - SPAN * (floorf((u - 15.0) / SPAN) + 1.0)
+		child.position.z = tz
+
+		if child.has_meta("fade"):
+			var fade: float = clampf((-12.0 - tz) / 40.0, 0.0, 1.0)
+			for pair in child.get_meta("fade"):
+				(pair[0] as StandardMaterial3D).albedo_color.a = pair[1] * fade
+
+
 func _build_city(palette: BuildingPalette) -> void:
 	var density: float = layout.config.building_density
 	var building_count: int = clampi(
@@ -312,24 +333,3 @@ func _build_arches(line_color: Color) -> void:
 			arch
 		)
 		add_child(arch)
-
-
-func restore_layout() -> void:
-	# Restore arch transparency; positions are recalculated by update_scroll().
-	for child in get_children():
-		if child.has_meta("fade"):
-			for pair in child.get_meta("fade"):
-				(pair[0] as StandardMaterial3D).albedo_color.a = pair[1]
-
-## Repositions scenery relative to its original position and wraps it
-## into the active recycling window.
-func update_scroll(dist: float) -> void:
-	for child in get_children():
-		var u: float = float(child.get_meta("z0")) + dist
-		var tz: float = u - SPAN * (floorf((u - 15.0) / SPAN) + 1.0)
-		child.position.z = tz
-
-		if child.has_meta("fade"):
-			var fade: float = clampf((-12.0 - tz) / 40.0, 0.0, 1.0)
-			for pair in child.get_meta("fade"):
-				(pair[0] as StandardMaterial3D).albedo_color.a = pair[1] * fade
